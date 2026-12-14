@@ -6,7 +6,7 @@ A responsive web marketplace connecting mechanics, car owners and verified spare
 ## Users and access
 - Account types: mechanic, car owner and seller. Admin is a protected role.
 - Current phase is a frontend-only demo: no registration, login, backend API or real marketplace accounts. Provide clear role-specific demo entry points for car owners, mechanics, spare-parts sellers and administrators.
-- Public visitors can browse the catalogue. Demo workspaces can be used to explore all screens; demo changes are browser-local and marked as such, not authoritative production records. Real authentication, authorization and durable data are deferred until separately approved.
+- Public visitors can browse and add products to a cart. A sign-in or registration gate is required before checkout and preserves the cart. Four local sample accounts (car owner, mechanic, seller, administrator) use one shared password to open their corresponding account views; logout returns to the public state. This client-only session is for UI review and is not secure authentication. Real authentication, authorization and durable data are deferred until separately approved.
 - Only approved sellers may publish active listings. Admin can review sellers and moderate listings.
 
 ## First-release flows

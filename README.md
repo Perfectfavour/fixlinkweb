@@ -1,6 +1,6 @@
 # FixLink AutoTech
 
-FixLink is currently a **frontend-only, interactive Abuja marketplace demo** for car owners, mechanics, spare-parts sellers, and administrators. Use **Explore demo / Demo workspaces** in the running app to enter a role-specific workspace. No real accounts or marketplace services are connected.
+FixLink is a responsive Abuja automotive-parts marketplace frontend for car owners, mechanics, spare-parts sellers, and administrators.
 
 ## Run locally
 
@@ -9,13 +9,19 @@ FixLink is currently a **frontend-only, interactive Abuja marketplace demo** for
 - `pnpm check` / `pnpm test`
 - `pnpm build` / `pnpm start`
 
-## Demo behavior and limits
+## Frontend account access
 
-- Listings and sample Abuja sellers are demonstration content. Demo edits use browser `localStorage` on this device only; they are not authoritative records and are not shared with other users/devices. Clearing browser storage resets the demo data.
-- Seller applications, part requests, quotations, messages, inventory edits, and order-state changes demonstrate the intended journeys only. Selected files are not uploaded; only filenames may be shown locally.
-- Checkout is explicitly sandbox-only. No payment is processed, no funds move, and no seller payout occurs.
-- Role switching is a UI demonstration, not access control. Do not enter sensitive or real customer information.
+The current frontend has local-only sign-in and registration for UI review. The following four built-in accounts share one password:
 
-## Later production setup
+| Account | Email | Password |
+| --- | --- | --- |
+| Car owner | `owner@fixlink.test` | `FixLink123!` |
+| Mechanic | `mechanic@fixlink.test` | `FixLink123!` |
+| Spare-parts seller | `seller@fixlink.test` | `FixLink123!` |
+| Administrator | `admin@fixlink.test` | `FixLink123!` |
 
-Backend, durable database records, real registration/login and server-enforced role authorization, seller verification, secure messaging, transactional order/commission/refund/payout handling, and payment-provider integration with server-side verification and webhooks are intentionally deferred until separately approved. The project includes starter Express/tRPC/Drizzle infrastructure, but the marketplace workflows do not currently use it for authoritative business records. Configure and test production secrets, migrations, authentication, and payment credentials before any live launch.
+These are sample credentials, not secure production accounts. Sign-in state, new registrations, cart, and orders are stored in this browser only. The role gate is client-side UI behavior, not server authorization. Do not use sensitive information. Guests can browse and add products to the cart; checkout prompts for sign-in or registration and retains the cart.
+
+## Production setup still required
+
+The marketplace UI does not yet use backend services for accounts, listings, requests, quotes, messages, inventory or orders. Production requires real authentication, server-enforced account roles, durable database records, secure seller verification and messaging, and transactional order/payment handling with provider verification and webhooks. Payment processing is not connected.
