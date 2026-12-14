@@ -17,6 +17,13 @@ function Router() {
   return (
     <Switch>
       <Route path={"/"} component={Home} />
+      <Route path={"/parts"} component={Home} />
+      <Route path={"/cart"} component={Home} />
+      <Route path={"/dashboard"} component={Home} />
+      <Route path={"/seller"} component={Home} />
+      <Route path={"/admin"} component={Home} />
+      <Route path={"/requests"} component={Home} />
+      <Route path={"/messages"} component={Home} />
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}
       <Route component={NotFound} />

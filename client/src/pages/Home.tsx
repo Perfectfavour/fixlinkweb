@@ -1,25 +1,414 @@
-import { Button } from "@/components/ui/button";
-import { Loader2 } from "lucide-react";
-import { Streamdown } from 'streamdown';
+import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "wouter";
+import {
+  Activity, ArrowDownWideNarrow, ArrowLeft, ArrowRight, BadgeCheck, Bell, Bookmark,
+  Boxes, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDollarSign, Clock3,
+  CreditCard, FileImage, Filter, Gauge, Heart, LayoutDashboard, LockKeyhole, LogOut,
+  MapPin, Menu, MessageCircle, Minus, Package, Plus, Search, Send, Settings,
+  ShieldCheck, ShoppingBag, ShoppingCart, SlidersHorizontal, Sparkles, Store, Truck,
+  UserRound, Wrench, X, Zap,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useAuth } from "@/_core/hooks/useAuth";
+import {
+  CATEGORIES, DEMO_SELLERS, formatNaira, initialDemoState, loadDemoState, saveDemoState,
+  type Condition, type DemoState, type Order, type Product, type Role,
+} from "@/lib/demo-marketplace";
 
-/**
- * All content in this page are only for example, replace with your own feature implementation
- * When building pages, remember your instructions in Frontend Workflow, Frontend Best Practices, Design Guide and Common Pitfalls
- */
-export default function Home() {
-  // If theme is switchable in App.tsx, we can implement theme toggling like this:
-  // const { theme, toggleTheme } = useTheme();
+const HERO_IMAGE = "/manus-storage/public/async-images/QoWIZ3tLTg1lN4i6Ja1wy6/image-1.webp";
 
-  return (
-    <div className="min-h-screen flex flex-col">
-      <main>
-        {/* Example: lucide-react for icons */}
-        <Loader2 className="animate-spin" />
-        Example Page
-        {/* Example: Streamdown for markdown rendering */}
-        <Streamdown>Any **markdown** content</Streamdown>
-        <Button variant="default">Example Button</Button>
-      </main>
+const money = (amount: number) => formatNaira(amount);
+const shortDate = () => new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", year: "numeric" }).format(new Date());
+
+function Logo({ light = false }: { light?: boolean }) {
+  return <button className={`brand ${light ? "brand-light" : ""}`} onClick={() => { window.location.href = "/"; }} aria-label="FixLink AutoTech home">
+    <span className="brand-mark"><span /><span /></span>
+    <span className="brand-type">FixLink<span>AutoTech</span></span>
+  </button>;
+}
+
+function IconButton({ children, label, onClick, className = "" }: { children: React.ReactNode; label: string; onClick: () => void; className?: string }) {
+  return <button className={`icon-button ${className}`} aria-label={label} onClick={onClick}>{children}</button>;
+}
+
+function Pill({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "green" | "gold" | "blue" }) {
+  return <span className={`pill pill-${tone}`}>{children}</span>;
+}
+
+function Verified() {
+  return <span className="verified"><BadgeCheck size={14} strokeWidth={2.5} /> Verified seller</span>;
+}
+
+function ProductCard({ product, onDetails, onAdd, isSaved, onSave }: {
+  product: Product; onDetails: () => void; onAdd: () => void; isSaved: boolean; onSave: () => void;
+}) {
+  return <article className="product-card">
+    <div className="product-photo" onClick={onDetails} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onDetails()}>
+      <img src={product.image} alt={product.name} loading="lazy" />
+      <span className="photo-condition">{product.condition}</span>
+      <button className={`save-product ${isSaved ? "saved" : ""}`} aria-label={isSaved ? "Remove from saved parts" : "Save part"} onClick={(e) => { e.stopPropagation(); onSave(); }}><Heart size={17} fill={isSaved ? "currentColor" : "none"} /></button>
     </div>
-  );
+    <div className="product-info">
+      <span className="product-category">{product.category}</span>
+      <button className="product-name" onClick={onDetails}>{product.name}</button>
+      <div className="product-fit"><Wrench size={13} /> {product.vehicle}</div>
+      <div className="product-seller"><span className="seller-rating"><span>★</span> {product.rating.toFixed(1)}</span><span className="seller-dot" />{product.seller}</div>
+      <div className="product-card-bottom"><strong>{money(product.price)}</strong><button className="add-product" onClick={onAdd} aria-label={`Add ${product.name} to cart`}><Plus size={17} /></button></div>
+    </div>
+  </article>;
+}
+
+function EmptyState({ icon: Icon = Package, title, text, action, onAction }: { icon?: typeof Package; title: string; text: string; action?: string; onAction?: () => void }) {
+  return <div className="empty-state"><span className="empty-icon"><Icon size={22} /></span><strong>{title}</strong><p>{text}</p>{action && <button className="btn btn-outline btn-small" onClick={onAction}>{action}</button>}</div>;
+}
+
+function Modal({ title, eyebrow, onClose, children, className = "" }: { title: string; eyebrow?: string; onClose: () => void; children: React.ReactNode; className?: string }) {
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [onClose]);
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <section className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div className="modal-top"><div>{eyebrow && <span className="eyebrow">{eyebrow}</span>}<h2>{title}</h2></div><IconButton label="Close dialog" onClick={onClose}><X size={19} /></IconButton></div>
+      {children}
+    </section>
+  </div>;
+}
+
+export default function Home() {
+  const [location, setLocation] = useLocation();
+  const [demo, setDemo] = useState<DemoState>(loadDemoState);
+  const [role, setRole] = useState<Role>("buyer");
+  const [activeTab, setActiveTab] = useState("Overview");
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [showDemoPicker, setShowDemoPicker] = useState(false);
+  const [showRequestForm, setShowRequestForm] = useState(false);
+  const [showSellerApplication, setShowSellerApplication] = useState(false);
+  const [showAddProduct, setShowAddProduct] = useState(false);
+  const [showCheckout, setShowCheckout] = useState(false);
+  const [checkoutComplete, setCheckoutComplete] = useState(false);
+  const [contactSeller, setContactSeller] = useState("Garki Auto Hub");
+  const [messageDraft, setMessageDraft] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("All parts");
+  const [conditionFilter, setConditionFilter] = useState("Any condition");
+  const [locationFilter, setLocationFilter] = useState("All Abuja");
+  const [maxPrice, setMaxPrice] = useState(0);
+  const [sortOrder, setSortOrder] = useState("Recommended");
+  const [method, setMethod] = useState<"Pickup" | "Seller delivery">("Pickup");
+  const [notificationOpen, setNotificationOpen] = useState(false);
+  const { user, loading, isAuthenticated, logout } = useAuth();
+
+  useEffect(() => { saveDemoState(demo); }, [demo]);
+  useEffect(() => { if (location === "/parts") setActiveTab("Overview"); }, [location]);
+
+  const updateDemo = (updater: (state: DemoState) => DemoState) => setDemo((current) => updater(current));
+  const path = location.split("?")[0];
+  const isDashboard = ["/dashboard", "/seller", "/admin", "/requests", "/messages"].includes(path);
+  const isCatalog = path === "/parts";
+  const cartItems = Object.entries(demo.cart).map(([id, quantity]) => ({ product: demo.products.find((p) => p.id === id), quantity })).filter((item): item is { product: Product; quantity: number } => Boolean(item.product));
+  const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
+  const subtotal = cartItems.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  const unreadCount = Object.values(demo.messages).reduce((total, messages) => total + messages.filter((message) => !message.mine).length, 0);
+  const filteredProducts = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    let list = demo.products.filter((p) => {
+      const matchesSearch = !q || [p.name, p.category, p.partNumber, p.vehicle, p.seller].some((field) => field.toLowerCase().includes(q));
+      const matchesCategory = categoryFilter === "All parts" || p.category === categoryFilter;
+      const matchesCondition = conditionFilter === "Any condition" || p.condition === conditionFilter;
+      const matchesLocation = locationFilter === "All Abuja" || p.location.toLowerCase().includes(locationFilter.toLowerCase());
+      const matchesPrice = maxPrice === 0 || p.price <= maxPrice;
+      return matchesSearch && matchesCategory && matchesCondition && matchesLocation && matchesPrice && p.stock > 0;
+    });
+    if (sortOrder === "Price: low to high") list = [...list].sort((a, b) => a.price - b.price);
+    if (sortOrder === "Price: high to low") list = [...list].sort((a, b) => b.price - a.price);
+    if (sortOrder === "Recently added") list = [...list].reverse();
+    return list;
+  }, [demo.products, searchTerm, categoryFilter, conditionFilter, locationFilter, maxPrice, sortOrder]);
+
+  const addToCart = (product: Product) => {
+    updateDemo((state) => ({ ...state, cart: { ...state.cart, [product.id]: (state.cart[product.id] || 0) + 1 } }));
+    toast.success("Added to your cart", { description: product.name });
+  };
+  const setQuantity = (id: string, quantity: number) => updateDemo((state) => {
+    const cart = { ...state.cart };
+    if (quantity < 1) delete cart[id]; else cart[id] = quantity;
+    return { ...state, cart };
+  });
+  const openDashboard = (nextRole: Role) => {
+    setRole(nextRole); setActiveTab("Overview"); setLocation("/dashboard"); setShowDemoPicker(false); setMobileMenu(false);
+  };
+  const submitSearch = (value = searchInput) => {
+    setSearchTerm(value); setSearchInput(value); setLocation("/parts"); setMobileMenu(false);
+  };
+  const openMessages = (seller = "Garki Auto Hub") => {
+    setContactSeller(seller); setActiveTab("Messages"); setLocation("/messages");
+  };
+  const sendMessage = () => {
+    const body = messageDraft.trim();
+    if (!body) return;
+    updateDemo((state) => ({ ...state, messages: {
+      ...state.messages,
+      [contactSeller]: [...(state.messages[contactSeller] || []), { id: `m-${Date.now()}`, sender: "You", body, sentAt: new Date().toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit" }), mine: true }],
+    } }));
+    setMessageDraft(""); toast.success("Message sent in demo workspace");
+  };
+  const completeSandboxCheckout = () => {
+    if (!cartItems.length) return;
+    const order: Order = {
+      id: `FL-ORD-${Math.floor(2000 + Math.random() * 7000)}`,
+      itemNames: cartItems.map(({ product, quantity }) => `${quantity} × ${product.name}`),
+      total: subtotal,
+      status: "Paid · Sandbox",
+      placedAt: shortDate(),
+      seller: cartItems[0].product.seller,
+      method,
+    };
+    updateDemo((state) => ({ ...state, orders: [order, ...state.orders], cart: {} }));
+    setCheckoutComplete(true); toast.success("Demo order placed", { description: "Sandbox only — no payment was taken." });
+  };
+  const saveRequest = (form: HTMLFormElement) => {
+    const data = new FormData(form);
+    const request = {
+      id: `PR-${Math.floor(300 + Math.random() * 800)}`,
+      name: String(data.get("partName") || "Requested part"),
+      description: String(data.get("description") || ""),
+      make: String(data.get("make") || ""),
+      model: String(data.get("model") || ""),
+      year: String(data.get("year") || ""),
+      partNumber: String(data.get("partNumber") || ""),
+      condition: String(data.get("condition") || "Any condition"),
+      location: String(data.get("requestLocation") || "Abuja"),
+      createdAt: shortDate(), status: "Sent to relevant demo sellers",
+      imageName: (data.get("referenceImage") as File)?.name || undefined,
+    };
+    updateDemo((state) => ({ ...state, requests: [request, ...state.requests] }));
+    setShowRequestForm(false); setActiveTab("Requests"); toast.success("Part request submitted", { description: "Relevant Abuja demo sellers can now see it." });
+  };
+  const submitQuote = (form: HTMLFormElement, requestName: string) => {
+    const data = new FormData(form); const price = Number(data.get("quotePrice"));
+    if (!price || price < 1) return;
+    updateDemo((state) => ({ ...state, quotes: [{ id: `QT-${Math.floor(400 + Math.random() * 500)}`, requestName, seller: "Garki Auto Hub", price, availability: String(data.get("availability") || "Available · Pickup in Abuja"), validUntil: String(data.get("validity") || "Valid for 48 hours"), status: "Awaiting response" }, ...state.quotes] }));
+    toast.success("Quotation sent to buyer");
+  };
+
+  const renderNav = () => <>
+    <a className={isCatalog ? "nav-link nav-active" : "nav-link"} href="/parts" onClick={(e) => { e.preventDefault(); setLocation("/parts"); }}>Find parts</a>
+    <a className="nav-link" href="#how-it-works" onClick={(e) => { e.preventDefault(); setLocation("/"); document.getElementById("how-it-works")?.scrollIntoView({ behavior: "smooth" }); }}>How it works</a>
+    <button className="nav-link" onClick={() => setShowDemoPicker(true)}>Demo workspaces</button>
+    <button className="nav-link" onClick={() => setShowSellerApplication(true)}>Become a seller</button>
+  </>;
+
+  return <div className="site-shell">
+    <div className="top-ribbon"><div className="container ribbon-inner"><span><MapPin size={13} /> Abuja, Nigeria</span><span className="ribbon-dot" /><span>Better parts. Fewer market runs.</span><button onClick={() => setShowDemoPicker(true)}>Explore the demo <ArrowRight size={13} /></button></div></div>
+    <header className="site-header">
+      <div className="container header-inner">
+        <Logo />
+        <nav className={`main-nav ${mobileMenu ? "main-nav-open" : ""}`}>{renderNav()}</nav>
+        <div className="header-actions">
+          <button className="cart-button" onClick={() => setLocation("/cart")} aria-label={`Open cart with ${cartCount} items`}><ShoppingCart size={19} /><span className="cart-count">{cartCount}</span></button>
+          <button className="btn btn-dark btn-nav" onClick={() => isAuthenticated ? openDashboard("buyer") : setShowDemoPicker(true)}>{loading ? "Checking…" : isAuthenticated ? <><UserRound size={16} /> My account</> : "Explore demo"}</button>
+        </div>
+        <button className="mobile-menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label={mobileMenu ? "Close navigation" : "Open navigation"}>{mobileMenu ? <X /> : <Menu />}</button>
+      </div>
+    </header>
+
+    {isDashboard ? <DashboardShell role={role} setRole={openDashboard} activeTab={activeTab} setActiveTab={setActiveTab} demo={demo} updateDemo={updateDemo} onRequest={() => setShowRequestForm(true)} onAddProduct={() => setShowAddProduct(true)} onMessages={openMessages} onCheckout={() => setLocation("/cart")} onQuote={submitQuote} onLogout={isAuthenticated ? () => logout() : undefined} />
+      : path === "/cart" ? <CartPage items={cartItems} subtotal={subtotal} setQuantity={setQuantity} method={method} setMethod={setMethod} onBack={() => setLocation("/parts")} onCheckout={() => { setCheckoutComplete(false); setShowCheckout(true); }} onBrowse={() => setLocation("/parts")} />
+      : <>
+        {path === "/" && <>
+          <main>
+            <section className="hero-section"><div className="container hero-grid">
+              <div className="hero-copy"><div className="hero-kicker"><span className="kicker-line" /> ABUJA'S LOCAL PARTS MARKETPLACE</div>
+                <h1>Find the Right Auto Parts <span>Without the Stress.</span></h1>
+                <p>Skip the market run. Search genuine parts from trusted Abuja sellers and get back to the work that matters.</p>
+                <form className="hero-search" onSubmit={(e) => { e.preventDefault(); submitSearch(); }}><Search size={19} /><input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Part name, part number or vehicle" aria-label="Search automotive parts" /><button type="submit">Find parts <ArrowRight size={16} /></button></form>
+                <div className="hero-search-hint"><span>Popular:</span>{["Toyota brake pads", "Corolla alternator", "Air filter"].map((term) => <button key={term} onClick={() => { setSearchInput(term); submitSearch(term); }}>{term}</button>)}</div>
+                <div className="hero-trust"><div className="avatar-stack"><span>GA</span><span>WU</span><span>UT</span><span>+</span></div><div><strong>Local sellers, real options</strong><small>Parts you can find around Abuja</small></div></div>
+              </div>
+              <div className="hero-visual"><img src={HERO_IMAGE} alt="Automotive spare parts arranged in a tidy Abuja workshop" /><div className="hero-image-shade" />
+                <div className="hero-photo-caption"><span className="caption-dot" /><span>PARTS THAT KEEP YOU MOVING</span></div>
+                <div className="hero-floating-card"><span className="floating-icon"><ShieldCheck size={20} /></span><div><strong>Verified local sellers</strong><small>Shop with more confidence</small></div><ChevronRight size={17} /></div>
+                <div className="hero-photo-number">01 <span>/</span> ABUJA</div>
+              </div>
+            </div></section>
+            <div className="trust-strip"><div className="container trust-strip-inner"><span><ShieldCheck size={16} /> Seller verification</span><i /><span><MapPin size={16} /> Abuja-first listings</span><i /><span><MessageCircle size={16} /> Talk directly to sellers</span><i /><span><LockKeyhole size={16} /> Sandbox checkout demo</span></div></div>
+            <section className="section category-section"><div className="container"><div className="section-heading"><div><span className="eyebrow">THE RIGHT PART, FASTER</span><h2>What are you fixing today?</h2></div><button className="text-link" onClick={() => { setCategoryFilter("All parts"); setLocation("/parts"); }}>Browse all parts <ArrowRight size={16} /></button></div>
+              <div className="category-grid">{CATEGORIES.map((category, index) => <button className="category-card" key={category} onClick={() => { setCategoryFilter(category); setSearchTerm(""); setLocation("/parts"); }}><span className={`category-symbol category-symbol-${index}`}><CategoryIcon index={index} /></span><span><strong>{category}</strong><small>{["Engine care", "Pads & discs", "Power & starting", "Ride & handling", "Radiators", "Lights & panels"][index]}</small></span><ChevronRight className="category-arrow" size={17} /></button>)}</div>
+            </div></section>
+            <section className="section featured-section"><div className="container"><div className="section-heading"><div><span className="eyebrow">HAND-PICKED FOR YOUR NEXT REPAIR</span><h2>Popular around Abuja</h2><p>Compare parts from local sellers before you make the trip.</p></div><button className="btn btn-outline" onClick={() => { setCategoryFilter("All parts"); setLocation("/parts"); }}>Explore marketplace <ArrowRight size={16} /></button></div>
+              <div className="products-grid">{demo.products.slice(0, 4).map((product) => <ProductCard key={product.id} product={product} onDetails={() => setSelectedProduct(product)} onAdd={() => addToCart(product)} isSaved={false} onSave={() => toast.success("Saved for later in this demo")} />)}</div>
+            </div></section>
+            <section className="section process-section" id="how-it-works"><div className="container"><div className="process-intro"><span className="eyebrow">A BETTER WAY TO SOURCE PARTS</span><h2>From breakdown to back on the road.</h2><p>FixLink brings local discovery, trusted sellers and clear choices into one place.</p></div><div className="process-grid">
+              {[{ number: "01", icon: Search, title: "Search with confidence", text: "Find parts by name, vehicle or part number. Compare Abuja sellers side by side." }, { number: "02", icon: MessageCircle, title: "Talk to the people who stock it", text: "Check availability, ask a question or request a part that is not listed." }, { number: "03", icon: Package, title: "Choose pickup or delivery", text: "Agree the details with your seller and keep your order in view." }].map(({ number, icon: Icon, title, text }) => <div className="process-card" key={number}><span className="process-number">{number}</span><span className="process-icon"><Icon size={22} /></span><h3>{title}</h3><p>{text}</p><span className="process-rule" /></div>)}
+            </div></div></section>
+            <section className="seller-cta-section"><div className="container seller-cta"><div className="seller-cta-copy"><span className="eyebrow eyebrow-light">FOR ABUJA PARTS SELLERS</span><h2>Put your stock in front of the right people.</h2><p>Meet mechanics and drivers looking for the parts you already have.</p><button className="btn btn-lime" onClick={() => setShowSellerApplication(true)}>Apply to sell on FixLink <ArrowRight size={16} /></button></div><div className="seller-cta-art"><div className="cta-ring cta-ring-1" /><div className="cta-ring cta-ring-2" /><div className="cta-art-icon"><Store size={58} strokeWidth={1.2} /></div><span className="cta-art-label">ABUJA <span>·</span> LOCAL <span>·</span> TRUSTED</span><div className="cta-product-tag"><Package size={16} /> Your parts, found.</div></div></div></section>
+          </main>
+          <footer className="site-footer"><div className="container footer-main"><div className="footer-about"><Logo light /><p>Making it easier to find the right spare part, from a seller around the corner.</p><div className="footer-location"><MapPin size={15} /> Abuja, Nigeria</div></div><div className="footer-col"><strong>Explore</strong><button onClick={() => setLocation("/parts")}>Find parts</button><button onClick={() => setShowRequestForm(true)}>Request a part</button><button onClick={() => setShowDemoPicker(true)}>How it works</button></div><div className="footer-col"><strong>Your workspace</strong><button onClick={() => openDashboard("buyer")}>Buyer dashboard</button><button onClick={() => openDashboard("seller")}>Seller workspace</button><button onClick={() => openDashboard("admin")}>Admin demo</button></div><div className="footer-contact"><strong>Need a hand?</strong><p>We're building a better way to source auto parts in Abuja.</p><span><MessageCircle size={15} /> Seller-first support</span></div></div><div className="container footer-bottom"><span>© 2026 FixLink AutoTech · Abuja, Nigeria</span><span><span className="demo-legend" /> Interactive demo · local browser data only</span><button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>Back to top ↑</button></div></footer>
+        </>}
+        {isCatalog && <CatalogPage products={filteredProducts} total={demo.products.length} searchInput={searchInput} setSearchInput={setSearchInput} onSearch={submitSearch} category={categoryFilter} setCategory={setCategoryFilter} condition={conditionFilter} setCondition={setConditionFilter} place={locationFilter} setPlace={setLocationFilter} maxPrice={maxPrice} setMaxPrice={setMaxPrice} sort={sortOrder} setSort={setSortOrder} onDetails={setSelectedProduct} onAdd={addToCart} />}
+      </>}
+
+    {isDashboard && <div className="demo-notice-fixed"><span><Sparkles size={14} /> Demo workspace</span><span>Changes are saved in this browser only.</span><button onClick={() => setLocation("/")}>Exit demo <X size={13} /></button></div>}
+
+    {path === "/cart" && <div className="demo-notice-fixed"><span><Sparkles size={14} /> Demo cart</span><span>Checkout will not move real money.</span><button onClick={() => setLocation("/")}>Exit demo <X size={13} /></button></div>}
+
+    {selectedProduct && <Modal title={selectedProduct.name} eyebrow={selectedProduct.category} onClose={() => setSelectedProduct(null)} className="product-modal"><div className="product-modal-grid"><div className="product-modal-photo"><img src={selectedProduct.image} alt={selectedProduct.name} /></div><div className="product-modal-detail"><div className="modal-seller-row"><Verified /><span><span className="seller-rating"><span>★</span> {selectedProduct.rating.toFixed(1)}</span> · {selectedProduct.seller}</span></div><div className="detail-price">{money(selectedProduct.price)}</div><div className="detail-condition"><Pill tone={selectedProduct.condition === "Brand New" ? "green" : "gold"}>{selectedProduct.condition}</Pill><Pill tone="neutral">{selectedProduct.stock} in stock</Pill></div><div className="detail-grid"><div><span>Fits</span><strong>{selectedProduct.vehicle}</strong></div><div><span>Part number</span><strong>{selectedProduct.partNumber}</strong></div><div><span>Location</span><strong>{selectedProduct.location}</strong></div><div><span>Fulfilment</span><strong>{selectedProduct.delivery ? "Seller delivery or pickup" : "Customer pickup"}</strong></div></div><p className="detail-description">Check compatibility and availability with the seller before you set off. Sample listing for demonstration.</p><div className="detail-actions"><button className="btn btn-primary" onClick={() => { addToCart(selectedProduct); setSelectedProduct(null); }}>Add to cart <ShoppingCart size={16} /></button><button className="btn btn-outline" onClick={() => { openMessages(selectedProduct.seller); setSelectedProduct(null); }}>Contact seller <MessageCircle size={16} /></button></div><div className="demo-inline"><LockKeyhole size={13} /> Sample listing · verify fitment with seller</div></div></div></Modal>}
+
+    {showDemoPicker && <Modal title="Choose a demo workspace" eyebrow="EXPLORE FIXLINK" onClose={() => setShowDemoPicker(false)}><p className="modal-lead">Choose a frontend demo workspace as a car owner or mechanic, spare-parts seller, or administrator. No account, backend, or real marketplace is connected; demo changes stay in this browser.</p><div className="role-picker">{([{ role: "buyer" as Role, icon: UserRound, title: "Car owner / mechanic", detail: "Search, request parts, compare seller quotes, message sellers and follow orders." }, { role: "seller" as Role, icon: Store, title: "Seller", detail: "Manage sample stock, buyer requests and order fulfilment." }, { role: "admin" as Role, icon: ShieldCheck, title: "Administrator", detail: "Review demo applications, moderate listings and set a commission." }]).map(({ role: nextRole, icon: Icon, title, detail }) => <button key={nextRole} className="role-option" onClick={() => openDashboard(nextRole)}><span className="role-option-icon"><Icon size={20} /></span><span><strong>{title}</strong><small>{detail}</small></span><ArrowRight size={16} /></button>)}</div><div className="modal-footnote"><Sparkles size={14} /> Frontend-only demonstration · no sign-in or backend required</div></Modal>}
+
+    {showSellerApplication && <Modal title="Apply to sell on FixLink" eyebrow="SELLER ONBOARDING" onClose={() => setShowSellerApplication(false)}><p className="modal-lead">Share your business details for the demo review queue. File selections are not uploaded; only the filenames are stored in this browser.</p><form className="stacked-form" onSubmit={(e) => { e.preventDefault(); const data = new FormData(e.currentTarget); const name = String(data.get("businessName") || "").trim(); if (!name) return; const location = String(data.get("businessLocation") || "Abuja"); const docs = [data.get("registration"), data.get("sellerId")].filter((value) => value instanceof File && value.name).map((value) => (value as File).name); updateDemo((state) => ({ ...state, sellerApplications: [{ name, location, submitted: "Just now", documents: docs.length ? docs.join(" · ") : "Business details submitted" }, ...state.sellerApplications], rejectedSellerNames: state.rejectedSellerNames.filter((seller) => seller !== name) })); setShowSellerApplication(false); toast.success("Seller application submitted", { description: "It is now visible in the local admin demo review queue." }); }}><label>Business name <span>*</span><input name="businessName" required placeholder="Registered business or store name" /></label><div className="form-row"><label>Phone number <span>*</span><input name="phone" required type="tel" placeholder="+234 800 000 0000" /></label><label>Business location<select name="businessLocation"><option>Abuja</option><option>Garki, Abuja</option><option>Wuse, Abuja</option><option>Utako, Abuja</option><option>Kubwa, Abuja</option></select></label></div><label>Business description<textarea name="businessDescription" rows={3} placeholder="Parts categories you stock and the vehicles you serve" /></label><label className="upload-box"><FileImage size={20} /><span><strong>Business registration document</strong><small>Optional for demo — filename only, no file transfer</small></span><input type="file" name="registration" accept="image/*,.pdf" /></label><label className="upload-box"><FileImage size={20} /><span><strong>Owner identification</strong><small>Optional for demo — filename only, no file transfer</small></span><input type="file" name="sellerId" accept="image/*,.pdf" /></label><div className="form-actions"><button type="button" className="btn btn-outline" onClick={() => setShowSellerApplication(false)}>Cancel</button><button type="submit" className="btn btn-primary">Submit for review <ArrowRight size={16} /></button></div></form></Modal>}
+    {showRequestForm && <Modal title="Request a part" eyebrow="CAN'T FIND IT?" onClose={() => setShowRequestForm(false)}><p className="modal-lead">Tell Abuja sellers what you need. This demo request will appear in the seller workspace on this device.</p><form className="stacked-form" onSubmit={(e) => { e.preventDefault(); saveRequest(e.currentTarget); }}><label>Part name <span>*</span><input name="partName" required placeholder="e.g. Left side mirror" /></label><label>Description<textarea name="description" rows={3} placeholder="Any details that can help a seller identify it" /></label><div className="form-row"><label>Vehicle make <span>*</span><input name="make" required placeholder="Toyota" /></label><label>Model <span>*</span><input name="model" required placeholder="Camry" /></label></div><div className="form-row"><label>Year <span>*</span><input name="year" required placeholder="2015" inputMode="numeric" /></label><label>Part number<input name="partNumber" placeholder="If known" /></label></div><div className="form-row"><label>Preferred condition<select name="condition"><option>Any condition</option><option>Brand New</option><option>Fairly Used</option></select></label><label>Location<select name="requestLocation"><option>Abuja</option><option>Wuse</option><option>Garki</option><option>Utako</option><option>Jabi</option><option>Kubwa</option></select></label></div><label className="upload-box"><FileImage size={20} /><span><strong>Reference image (optional)</strong><small>Choose an image from your device (demo records its filename only)</small></span><input type="file" name="referenceImage" accept="image/*" /></label><div className="form-actions"><button type="button" className="btn btn-outline" onClick={() => setShowRequestForm(false)}>Cancel</button><button type="submit" className="btn btn-primary">Send request <ArrowRight size={16} /></button></div></form></Modal>}
+
+    {showAddProduct && <Modal title="Add a listing" eyebrow="SELLER WORKSPACE" onClose={() => setShowAddProduct(false)}><p className="modal-lead">Create a sample listing for the approved demo seller. New inventory is visible in the catalogue on this device.</p><form className="stacked-form" onSubmit={(e) => { e.preventDefault(); const data = new FormData(e.currentTarget); const name = String(data.get("name") || "").trim(); const price = Number(data.get("price")); if (!name || price < 1) return; const product: Product = { id: `FL-${Math.floor(1100 + Math.random() * 800)}`, name, category: String(data.get("category")), price, condition: String(data.get("condition")) as Condition, vehicle: String(data.get("vehicle") || "Vehicle fitment to confirm"), partNumber: String(data.get("partNumber") || "Not provided"), stock: Math.max(1, Number(data.get("stock") || 1)), seller: "Garki Auto Hub", location: "Garki II, Abuja", image: "/manus-storage/public/async-images/QoWIZ3tLTg1lN4i6Ja1wy6/image-4.webp", verified: true, delivery: false, rating: 4.9 }; updateDemo((state) => ({ ...state, products: [product, ...state.products] })); setShowAddProduct(false); toast.success("Sample listing added", { description: "It is now visible in the local marketplace demo." }); }}><label>Part name <span>*</span><input name="name" required placeholder="e.g. Rear brake pad set" /></label><div className="form-row"><label>Category<select name="category">{CATEGORIES.map((item) => <option key={item}>{item}</option>)}</select></label><label>Price (₦) <span>*</span><input name="price" required min="1" type="number" placeholder="25000" /></label></div><label>Vehicle compatibility<input name="vehicle" placeholder="Make · model · years" /></label><div className="form-row"><label>Part number<input name="partNumber" placeholder="If available" /></label><label>Available stock<input name="stock" type="number" min="1" defaultValue="1" /></label></div><label>Condition<select name="condition"><option>Brand New</option><option>Fairly Used</option></select></label><div className="form-actions"><button type="button" className="btn btn-outline" onClick={() => setShowAddProduct(false)}>Cancel</button><button type="submit" className="btn btn-primary">Publish demo listing <Plus size={16} /></button></div></form></Modal>}
+
+    {showCheckout && <Modal title={checkoutComplete ? "Order placed" : "Review your order"} eyebrow="SANDBOX CHECKOUT" onClose={() => { setShowCheckout(false); setCheckoutComplete(false); }} className="checkout-modal">{checkoutComplete ? <div className="checkout-success"><span><CheckCircle2 size={38} /></span><h3>Your demo order is in.</h3><p>No real payment was taken. This is a local sandbox confirmation for demonstration only.</p><button className="btn btn-primary" onClick={() => { setShowCheckout(false); setCheckoutComplete(false); setLocation("/dashboard"); setRole("buyer"); setActiveTab("Orders"); }}>View demo order <ArrowRight size={16} /></button></div> : <><div className="sandbox-warning"><LockKeyhole size={17} /><span><strong>Demo checkout only</strong><small>No payment gateway is connected. No funds will move.</small></span></div><div className="checkout-lines">{cartItems.map(({ product, quantity }) => <div className="checkout-line" key={product.id}><span>{quantity} × {product.name}<small>{product.seller}</small></span><strong>{money(product.price * quantity)}</strong></div>)}</div><div className="checkout-method"><strong>Fulfilment</strong><div className="method-options">{(["Pickup", "Seller delivery"] as const).map((option) => <button type="button" className={method === option ? "method-option method-selected" : "method-option"} key={option} onClick={() => setMethod(option)}><span className="radio-mark" />{option === "Pickup" ? <Package size={17} /> : <Truck size={17} />}{option}</button>)}</div><small>Delivery details and pricing must be confirmed with the seller.</small></div><div className="checkout-total"><span>Items subtotal</span><strong>{money(subtotal)}</strong><span>Platform / delivery fees</span><strong>Confirm with seller</strong><div><b>Demo total</b><b>{money(subtotal)}</b></div></div><button className="btn btn-primary btn-full" onClick={completeSandboxCheckout}>Complete sandbox order <ArrowRight size={16} /></button><p className="checkout-disclaimer"><LockKeyhole size={13} /> A demo status only. Real payments require provider-side verification.</p></>}</Modal>}
+
+    {notificationOpen && <div className="notification-popover"><div className="notification-head"><strong>Notifications</strong><button onClick={() => setNotificationOpen(false)}><X size={15} /></button></div><div className="notification-item"><span className="notification-icon"><MessageCircle size={16} /></span><span><strong>Seller message</strong><small>Garki Auto Hub replied about the brake set.</small></span></div><div className="notification-item"><span className="notification-icon"><Package size={16} /></span><span><strong>Order update</strong><small>Your demo order is being processed.</small></span></div><button className="notification-footer" onClick={() => { setNotificationOpen(false); openDashboard("buyer"); }}>Open buyer dashboard <ArrowRight size={14} /></button></div>}
+
+    {path !== "/" && path !== "/parts" && path !== "/cart" && !isDashboard && <div />}
+    <button className="floating-demo" onClick={() => setShowDemoPicker(true)}><Sparkles size={15} /> Explore demo</button>
+  </div>;
+}
+
+function CategoryIcon({ index }: { index: number }) {
+  const icons = [Wrench, Gauge, Zap, Activity, Sparkles, Package]; const Icon = icons[index] || Package; return <Icon size={21} strokeWidth={1.8} />;
+}
+
+function CatalogPage({ products, total, searchInput, setSearchInput, onSearch, category, setCategory, condition, setCondition, place, setPlace, maxPrice, setMaxPrice, sort, setSort, onDetails, onAdd }: {
+  products: Product[]; total: number; searchInput: string; setSearchInput: (value: string) => void; onSearch: (value: string) => void;
+  category: string; setCategory: (value: string) => void; condition: string; setCondition: (value: string) => void; place: string; setPlace: (value: string) => void; maxPrice: number; setMaxPrice: (value: number) => void; sort: string; setSort: (value: string) => void;
+  onDetails: (product: Product) => void; onAdd: (product: Product) => void;
+}) {
+  const [saved, setSaved] = useState<string[]>([]);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  return <main className="catalog-page"><div className="container"><div className="breadcrumbs"><a href="/" onClick={(e) => { e.preventDefault(); window.location.href = "/"; }}>Home</a><ChevronRight size={14} /><span>Find parts</span></div><div className="catalog-heading"><div><span className="eyebrow">ABUJA PARTS MARKETPLACE</span><h1>Find the part. <span>Keep moving.</span></h1><p>Search local listings and compare options from Abuja sellers.</p></div><button className="btn btn-outline request-catalog" onClick={() => toast.info("Open a demo workspace to create a part request.")}>Can't find a part? <ArrowRight size={15} /></button></div><form className="catalog-search" onSubmit={(e) => { e.preventDefault(); onSearch(searchInput); }}><Search size={19} /><input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Search by part name, part number or vehicle" /><button className="btn btn-primary" type="submit">Search parts</button></form>
+    <div className="catalog-controls"><div className="result-count"><strong>{products.length}</strong> parts found <span>from {total} listings</span></div><button className="filter-mobile" onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={16} /> Filters</button><div className="catalog-sort"><ArrowDownWideNarrow size={16} /><span>Sort:</span><select value={sort} onChange={(e) => setSort(e.target.value)}><option>Recommended</option><option>Price: low to high</option><option>Price: high to low</option><option>Recently added</option></select></div></div>
+    <div className="catalog-layout"><aside className={`filter-panel ${filtersOpen ? "filter-panel-open" : ""}`}><div className="filter-title"><strong><Filter size={16} /> Filters</strong><button onClick={() => { setCategory("All parts"); setCondition("Any condition"); setPlace("All Abuja"); setMaxPrice(0); }}>Reset</button></div><div className="filter-group"><label htmlFor="category-filter">Category</label><select id="category-filter" value={category} onChange={(e) => setCategory(e.target.value)}><option>All parts</option>{CATEGORIES.map((item) => <option key={item}>{item}</option>)}</select></div><div className="filter-group"><label htmlFor="condition-filter">Condition</label><select id="condition-filter" value={condition} onChange={(e) => setCondition(e.target.value)}><option>Any condition</option><option>Brand New</option><option>Fairly Used</option></select></div><div className="filter-group"><label htmlFor="location-filter">Location</label><select id="location-filter" value={place} onChange={(e) => setPlace(e.target.value)}><option>All Abuja</option><option>Garki</option><option>Wuse</option><option>Utako</option><option>Jabi</option><option>Kubwa</option></select></div><div className="filter-group"><label htmlFor="price-filter">Maximum price</label><select id="price-filter" value={maxPrice} onChange={(e) => setMaxPrice(Number(e.target.value))}><option value={0}>Any price</option><option value={25000}>Under ₦25,000</option><option value={75000}>Under ₦75,000</option><option value={150000}>Under ₦150,000</option></select></div><div className="filter-divider" /><div className="filter-note"><ShieldCheck size={16} /><span>Verified sellers are marked on their listing details.</span></div></aside><div className="catalog-results">{products.length ? <div className="products-grid">{products.map((product) => <ProductCard key={product.id} product={product} onDetails={() => onDetails(product)} onAdd={() => onAdd(product)} isSaved={saved.includes(product.id)} onSave={() => setSaved((current) => current.includes(product.id) ? current.filter((id) => id !== product.id) : [...current, product.id])} />)}</div> : <EmptyState icon={Search} title="No matching parts yet" text="Try a different part name, category or location—or ask a local seller to source it." action="Clear filters" onAction={() => { setCategory("All parts"); setCondition("Any condition"); setPlace("All Abuja"); setMaxPrice(0); onSearch(""); }} />}</div></div>
+    <div className="catalog-help"><span className="help-badge"><MessageCircle size={18} /></span><span><strong>Still looking for something?</strong><small>Send a part request and let local sellers come to you.</small></span><button className="text-link" onClick={() => toast.info("Open a demo workspace to send a request.")}>Request a part <ArrowRight size={15} /></button></div></div></main>;
+}
+
+function CartPage({ items, subtotal, setQuantity, method, setMethod, onBack, onCheckout, onBrowse }: {
+  items: { product: Product; quantity: number }[]; subtotal: number; setQuantity: (id: string, qty: number) => void; method: "Pickup" | "Seller delivery"; setMethod: (value: "Pickup" | "Seller delivery") => void; onBack: () => void; onCheckout: () => void; onBrowse: () => void;
+}) {
+  if (!items.length) return <main className="cart-page container"><div className="breadcrumbs"><button onClick={onBack}><ArrowLeft size={14} /> Keep browsing</button><ChevronRight size={14} /><span>Your cart</span></div><div className="cart-empty"><EmptyState icon={ShoppingCart} title="Your cart is waiting" text="The right part might be one search away." action="Explore parts" onAction={onBrowse} /></div></main>;
+  return <main className="cart-page container"><div className="breadcrumbs"><button onClick={onBack}><ArrowLeft size={14} /> Keep browsing</button><ChevronRight size={14} /><span>Your cart</span></div><div className="cart-heading"><div><span className="eyebrow">A GOOD PLACE TO START</span><h1>Your cart <span>({items.reduce((s, i) => s + i.quantity, 0)})</span></h1></div><Pill tone="gold">Demo checkout only</Pill></div><div className="cart-layout"><div className="cart-items">{items.map(({ product, quantity }) => <article className="cart-item" key={product.id}><div className="cart-item-photo"><img src={product.image} alt={product.name} /></div><div className="cart-item-info"><Pill tone="green">{product.condition}</Pill><h3>{product.name}</h3><p>{product.vehicle}</p><div className="cart-seller"><Store size={14} /> {product.seller} · {product.location}</div><button className="remove-item" onClick={() => setQuantity(product.id, 0)}>Remove</button></div><div className="cart-item-controls"><div className="quantity-control"><button onClick={() => setQuantity(product.id, quantity - 1)} aria-label="Decrease quantity"><Minus size={14} /></button><span>{quantity}</span><button onClick={() => setQuantity(product.id, quantity + 1)} aria-label="Increase quantity"><Plus size={14} /></button></div><strong>{money(product.price * quantity)}</strong></div></article>)}</div><aside className="order-summary"><h2>Order summary</h2><div className="summary-sellers"><span className="summary-avatar"><Store size={16} /></span><span><strong>{[...new Set(items.map((item) => item.product.seller))].length} local seller(s)</strong><small>Arrange the final details directly</small></span></div><div className="summary-fulfilment"><strong>How would you like to receive it?</strong>{(["Pickup", "Seller delivery"] as const).map((option) => <button key={option} className={`summary-method ${method === option ? "summary-method-active" : ""}`} onClick={() => setMethod(option)}><span className="radio-mark" />{option === "Pickup" ? <Package size={16} /> : <Truck size={16} />}{option}</button>)}<small>Availability and delivery fees should be confirmed with each seller.</small></div><div className="summary-total"><span>Items subtotal</span><strong>{money(subtotal)}</strong><span>Delivery & fees</span><strong>Confirm with seller</strong><div><b>Estimate</b><b>{money(subtotal)}</b></div></div><button className="btn btn-primary btn-full" onClick={onCheckout}>Review demo checkout <ArrowRight size={16} /></button><p className="summary-safe"><LockKeyhole size={13} /> No real payment is taken in this demo.</p><div className="summary-commission-note">Final price and fulfilment are confirmed with your seller.</div></aside></div></main>;
+}
+
+function DashboardShell({ role, setRole, activeTab, setActiveTab, demo, updateDemo, onRequest, onAddProduct, onMessages, onCheckout, onQuote, onLogout }: {
+  role: Role; setRole: (role: Role) => void; activeTab: string; setActiveTab: (tab: string) => void; demo: DemoState; updateDemo: (updater: (state: DemoState) => DemoState) => void; onRequest: () => void; onAddProduct: () => void; onMessages: (seller?: string) => void; onCheckout: () => void; onQuote: (form: HTMLFormElement, requestName: string) => void; onLogout?: () => void;
+}) {
+  const [quoteRequest, setQuoteRequest] = useState<string | null>(null);
+  const [commissionInput, setCommissionInput] = useState(demo.commissionPercent?.toString() || "");
+  const [appFilter, setAppFilter] = useState("Pending review");
+  const [mobileDashNav, setMobileDashNav] = useState(false);
+  const dashboardConfig = {
+    buyer: { title: "Buyer workspace", subtitle: "Your parts, requests and orders in one place.", nav: ["Overview", "Orders", "Part requests", "Quotations", "Messages", "Saved parts", "Profile settings"], firstIcon: LayoutDashboard },
+    seller: { title: "Seller workspace", subtitle: "Keep stock visible and buyer conversations moving.", nav: ["Overview", "Inventory", "Buyer requests", "Orders", "Messages", "Store profile"], firstIcon: LayoutDashboard },
+    admin: { title: "Admin console", subtitle: "Review applications and keep the marketplace dependable.", nav: ["Overview", "Seller applications", "Listings", "Orders & transactions", "Commission settings", "Reported issues"], firstIcon: LayoutDashboard },
+  }[role];
+  const title = activeTab === "Part requests" ? "My part requests" : activeTab === "Buyer requests" ? "Buyer requests" : activeTab;
+  const activeMessages = demo.messages;
+  const allMessages = Object.entries(activeMessages);
+  const sellerListings = demo.products.filter((p) => p.seller === "Garki Auto Hub" || p.seller === "Wuse Motor Spares");
+  const orders = demo.orders;
+
+  const setOrderStatus = (id: string, status: Order["status"]) => {
+    updateDemo((state) => ({ ...state, orders: state.orders.map((order) => order.id === id ? { ...order, status } : order) }));
+    toast.success("Demo order status updated");
+  };
+
+  return <main className="dashboard-page"><div className="container dash-container"><div className="dash-demo-banner"><div><Sparkles size={15} /><span><strong>Demo mode</strong> — sample records and changes on this device only.</span></div><button onClick={() => setRole(role === "buyer" ? "seller" : role === "seller" ? "admin" : "buyer")}>Switch workspace <ChevronDown size={15} /></button></div><div className="dash-layout"><aside className={`dash-sidebar ${mobileDashNav ? "dash-sidebar-open" : ""}`}><div className="dash-profile"><span className={`dash-avatar dash-avatar-${role}`}>{role === "buyer" ? "DB" : role === "seller" ? "GA" : "AD"}</span><div><strong>{role === "buyer" ? "Demo buyer" : role === "seller" ? "Garki Auto Hub" : "FixLink Admin"}</strong><small>{role === "buyer" ? "Car owner / mechanic · Abuja" : role === "seller" ? <><BadgeCheck size={12} /> Verified demo seller</> : "Marketplace administrator"}</small></div><ChevronDown size={15} /></div><div className="dash-nav-title">WORKSPACE</div><nav className="dash-nav">{dashboardConfig.nav.map((navItem, index) => <button key={navItem} className={activeTab === navItem ? "dash-nav-item dash-nav-active" : "dash-nav-item"} onClick={() => { setActiveTab(navItem); setMobileDashNav(false); }}><span className="dash-nav-icon"><DashIcon name={navItem} index={index} role={role} /></span>{navItem}{(navItem === "Messages" && unreadCountOf(demo) > 0) ? <span className="nav-unread">{unreadCountOf(demo)}</span> : null}{navItem === "Orders" && orders.length > 0 && role !== "admin" ? <span className="nav-unread">{orders.length}</span> : null}</button>)}</nav><div className="dash-sidebar-bottom"><button onClick={() => setRole("buyer")}><UserRound size={16} /> Buyer demo</button><button onClick={() => setRole("seller")}><Store size={16} /> Seller demo</button><button onClick={() => setRole("admin")}><ShieldCheck size={16} /> Admin demo</button><div className="sidebar-help"><span><CircleHelpIcon /></span><strong>Questions?</strong><small>Contact the seller directly about a part.</small><button onClick={() => onMessages("Garki Auto Hub")}>Open messages <ArrowRight size={12} /></button></div>{onLogout && <button className="dash-logout" onClick={onLogout}><LogOut size={15} /> Sign out</button>}</div></aside><section className="dash-main"><div className="dash-topbar"><button className="dash-mobile-toggle" onClick={() => setMobileDashNav(!mobileDashNav)}><Menu size={18} /></button><div className="dash-breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{dashboardConfig.title}</strong></div><div className="dash-top-actions"><span className="dashboard-date"><Clock3 size={14} /> {shortDate()}</span><button className="dash-notice-button" title="Notifications"><Bell size={17} /><i /></button><span className="dash-top-avatar">{role === "buyer" ? "DB" : role === "seller" ? "GA" : "AD"}</span></div></div><div className="dash-content"><div className="dash-heading"><div><span className="eyebrow">{role === "admin" ? "MARKETPLACE OPERATIONS" : role === "seller" ? "YOUR STORE" : "YOUR FIXLINK ACCOUNT"}</span><h1>{title}</h1><p>{dashboardConfig.subtitle}</p></div>{role === "buyer" && activeTab === "Overview" ? <button className="btn btn-primary" onClick={onRequest}><Plus size={16} /> Request a part</button> : null}{role === "seller" && activeTab === "Overview" ? <button className="btn btn-primary" onClick={onAddProduct}><Plus size={16} /> Add a product</button> : null}{role === "seller" && activeTab === "Inventory" ? <button className="btn btn-primary" onClick={onAddProduct}><Plus size={16} /> Add listing</button> : null}{role === "admin" && activeTab === "Overview" ? <Pill tone="green">Marketplace active</Pill> : null}</div>
+
+      {role === "buyer" && <BuyerDashboard activeTab={activeTab} demo={demo} setActiveTab={setActiveTab} onRequest={onRequest} onMessages={onMessages} onCheckout={onCheckout} updateDemo={updateDemo} />}
+      {role === "seller" && <SellerDashboard activeTab={activeTab} demo={demo} listings={sellerListings} onAddProduct={onAddProduct} onMessages={onMessages} onQuote={(form, name) => onQuote(form, name)} onQuoteStart={setQuoteRequest} quoteRequest={quoteRequest} updateDemo={updateDemo} setOrderStatus={setOrderStatus} />}
+      {role === "admin" && <AdminDashboard activeTab={activeTab} setActiveTab={setActiveTab} demo={demo} updateDemo={updateDemo} commissionInput={commissionInput} setCommissionInput={setCommissionInput} appFilter={appFilter} setAppFilter={setAppFilter} setOrderStatus={setOrderStatus} />}
+      </div></section></div></div></main>;
+}
+
+function unreadCountOf(demo: DemoState) { return Object.values(demo.messages).reduce((sum, messages) => sum + messages.filter((m) => !m.mine).length, 0); }
+function CircleHelpIcon() { return <span className="help-question">?</span>; }
+function DashIcon({ name, index, role }: { name: string; index: number; role: Role }) {
+  const map: Record<string, typeof LayoutDashboard> = { Overview: LayoutDashboard, Orders: Package, "Part requests": Search, "Buyer requests": Search, Quotations: FileImage, Messages: MessageCircle, "Saved parts": Bookmark, "Profile settings": Settings, Inventory: Boxes, "Store profile": Store, "Seller applications": ShieldCheck, Listings: Package, "Orders & transactions": CircleDollarSign, "Commission settings": Settings, "Reported issues": Bell };
+  const Icon = map[name] || (index === 0 ? LayoutDashboard : role === "seller" ? Store : Package); return <Icon size={17} />;
+}
+
+function MetricCard({ label, value, note, icon: Icon, tone = "green" }: { label: string; value: string; note: string; icon: typeof Package; tone?: string }) {
+  return <div className="metric-card"><span className={`metric-icon metric-${tone}`}><Icon size={18} /></span><span className="metric-label">{label}</span><strong className="metric-value">{value}</strong><span className="metric-note">{note}</span></div>;
+}
+
+function BuyerDashboard({ activeTab, demo, setActiveTab, onRequest, onMessages, onCheckout, updateDemo }: {
+  activeTab: string; demo: DemoState; setActiveTab: (tab: string) => void; onRequest: () => void; onMessages: (seller?: string) => void; onCheckout: () => void; updateDemo: (updater: (state: DemoState) => DemoState) => void;
+}) {
+  if (activeTab === "Messages") return <MessagesPanel demo={demo} onMessages={onMessages} updateDemo={updateDemo} />;
+  if (activeTab === "Part requests") return <div className="panel-card"><div className="panel-heading"><div><h2>Requests sent to sellers</h2><p>Updates and quotations will appear here.</p></div><button className="btn btn-primary btn-small" onClick={onRequest}><Plus size={15} /> New request</button></div>{demo.requests.length ? <div className="request-list">{demo.requests.map((request) => <div className="request-item" key={request.id}><span className="request-icon"><Search size={18} /></span><div className="request-copy"><strong>{request.name}</strong><span>{request.make} {request.model} {request.year} · {request.location}</span><small>{request.id} · {request.createdAt}</small>{request.imageName && <small><FileImage size={12} /> {request.imageName}</small>}</div><Pill tone="blue">{request.status}</Pill><button className="row-arrow" onClick={() => setActiveTab("Quotations")}><ChevronRight size={17} /></button></div>)}</div> : <EmptyState icon={Search} title="No requests yet" text="Tell local sellers which part you need and they can send you a quote." action="Request a part" onAction={onRequest} />}</div>;
+  if (activeTab === "Quotations") return <div className="panel-card"><div className="panel-heading"><div><h2>Quotes from local sellers</h2><p>Review price, availability and validity before deciding.</p></div></div>{demo.quotes.length ? <div className="quote-list">{demo.quotes.map((quote) => <div className="quote-card" key={quote.id}><div className="quote-top"><span className="quote-part-icon"><Package size={19} /></span><div><strong>{quote.requestName}</strong><span><Verified /> · {quote.seller}</span></div><Pill tone={quote.status === "Accepted" ? "green" : "gold"}>{quote.status}</Pill></div><div className="quote-detail-row"><span>Seller's price</span><strong>{money(quote.price)}</strong><span>Availability</span><strong>{quote.availability}</strong><span>Validity</span><strong>{quote.validUntil}</strong></div>{quote.status === "Awaiting response" && <div className="quote-actions"><button className="btn btn-outline btn-small" onClick={() => { updateDemo((state) => ({ ...state, quotes: state.quotes.map((item) => item.id === quote.id ? { ...item, status: "Declined" } : item) })); toast("Quote declined"); }}>Decline</button><button className="btn btn-primary btn-small" onClick={() => { updateDemo((state) => ({ ...state, quotes: state.quotes.map((item) => item.id === quote.id ? { ...item, status: "Accepted" } : item) })); toast.success("Quote accepted", { description: "Contact the seller to confirm fulfilment details." }); }}><Check size={15} /> Accept quote</button></div>}</div>)}</div> : <EmptyState icon={FileImage} title="No quotes received" text="When sellers respond to your part request, their quotations will appear here." action="Request a part" onAction={onRequest} />}</div>;
+  if (activeTab === "Orders") return <OrdersTable role="buyer" orders={demo.orders} onStatus={() => {}} />;
+  if (activeTab === "Saved parts") return <div className="panel-card"><EmptyState icon={Heart} title="No saved parts yet" text="Use the save icon on a listing to keep parts in one place." action="Browse parts" onAction={() => window.location.href = "/parts"} /></div>;
+  if (activeTab === "Profile settings") return <div className="panel-card profile-demo-card"><div className="panel-heading"><div><h2>Profile settings</h2><p>Account identity is handled through secure Manus sign-in.</p></div><Pill tone="blue">Demo profile</Pill></div><div className="profile-fields"><label>Account type<select defaultValue="Mechanic"><option>Mechanic</option><option>Car Owner</option></select></label><label>Location<input defaultValue="Abuja, Nigeria" /></label><label>Preferred vehicle<input placeholder="e.g. Toyota Corolla · 2012" /></label></div><button className="btn btn-primary" onClick={() => toast.success("Profile saved in this browser demo.")}>Save profile</button></div>;
+  return <><div className="metrics-grid"><MetricCard label="Orders in progress" value={String(demo.orders.filter((o) => !["Completed", "Cancelled"].includes(o.status)).length)} note="Across your recent purchases" icon={Package} /><MetricCard label="Open part requests" value={String(demo.requests.length)} note="Waiting for seller replies" icon={Search} tone="blue" /><MetricCard label="Quotes to review" value={String(demo.quotes.filter((q) => q.status === "Awaiting response").length)} note="Compare before you decide" icon={FileImage} tone="gold" /><MetricCard label="Unread messages" value={String(unreadCountOf(demo))} note="From sellers around Abuja" icon={MessageCircle} tone="charcoal" /></div><div className="dashboard-columns"><div className="panel-card"><div className="panel-heading"><div><h2>Recent orders</h2><p>Keep an eye on what's moving.</p></div><button className="text-link" onClick={() => setActiveTab("Orders")}>All orders <ArrowRight size={14} /></button></div>{demo.orders.length ? <div className="mini-order-list">{demo.orders.slice(0, 3).map((order) => <div className="mini-order" key={order.id}><span className="mini-order-icon"><Package size={16} /></span><div><strong>{order.itemNames[0]}</strong><small>{order.id} · {order.placedAt}</small></div><div className="mini-order-end"><Pill tone={order.status === "Completed" ? "green" : order.status.includes("Sandbox") ? "gold" : "blue"}>{order.status}</Pill><strong>{money(order.total)}</strong></div></div>)}</div> : <EmptyState icon={Package} title="No orders yet" text="Your placed orders will appear here." action="Find parts" onAction={() => window.location.href = "/parts"} />}</div><div className="panel-card quick-actions-card"><div className="panel-heading"><div><h2>Need something else?</h2><p>Pick up where you left off.</p></div></div><button className="quick-action" onClick={onRequest}><span className="quick-action-icon"><Search size={17} /></span><span><strong>Request a hard-to-find part</strong><small>Send vehicle and part details</small></span><ChevronRight size={16} /></button><button className="quick-action" onClick={() => setActiveTab("Quotations")}><span className="quick-action-icon quick-action-blue"><FileImage size={17} /></span><span><strong>Review seller quotations</strong><small>Compare price and availability</small></span><ChevronRight size={16} /></button><button className="quick-action" onClick={() => onMessages()}><span className="quick-action-icon quick-action-gold"><MessageCircle size={17} /></span><span><strong>Message a local seller</strong><small>Ask about fitment or stock</small></span><ChevronRight size={16} /></button></div></div><div className="account-sandbox-callout"><LockKeyhole size={16} /><span><strong>Need a real account?</strong> This frontend demo needs no sign-in. Real profiles and authentication are planned for a later, separately approved phase.</span></div></>;
+}
+
+function SellerDashboard({ activeTab, demo, listings, onAddProduct, onMessages, onQuote, onQuoteStart, quoteRequest, updateDemo, setOrderStatus }: {
+  activeTab: string; demo: DemoState; listings: Product[]; onAddProduct: () => void; onMessages: (seller?: string) => void; onQuote: (form: HTMLFormElement, name: string) => void; onQuoteStart: (name: string | null) => void; quoteRequest: string | null; updateDemo: (updater: (state: DemoState) => DemoState) => void; setOrderStatus: (id: string, status: Order["status"]) => void;
+}) {
+  if (activeTab === "Messages") return <MessagesPanel demo={demo} onMessages={onMessages} updateDemo={updateDemo} />;
+  if (activeTab === "Inventory" || activeTab === "Store profile") return <div className="panel-card"><div className="panel-heading"><div><h2>{activeTab === "Inventory" ? "Your sample inventory" : "Store profile"}</h2><p>{activeTab === "Inventory" ? "These demo listings are visible in the public parts catalogue." : "Your verified seller profile in this local demo."}</p></div>{activeTab === "Inventory" && <button className="btn btn-primary btn-small" onClick={onAddProduct}><Plus size={15} /> Add listing</button>}</div>{activeTab === "Store profile" ? <div className="seller-profile-card"><span className="seller-profile-avatar"><Store size={26} /></span><div><h3>Garki Auto Hub</h3><Verified /><p>Garki II, Abuja · Automotive spare parts</p><p>Sample verified seller for demonstration. Business verification has not been independently checked.</p></div><button className="btn btn-outline btn-small" onClick={() => toast.success("Store profile saved in browser demo")}>Edit profile</button></div> : listings.length ? <div className="inventory-table"><div className="table-header"><span>Part listing</span><span>Price</span><span>Stock</span><span>Status</span><span>Actions</span></div>{listings.map((product) => <div className="inventory-row" key={product.id}><span className="inventory-product"><img src={product.image} alt="" /><span><strong>{product.name}</strong><small>{product.id} · {product.vehicle}</small></span></span><strong>{money(product.price)}</strong><div className="stock-stepper"><button onClick={() => updateDemo((state) => ({ ...state, products: state.products.map((p) => p.id === product.id ? { ...p, stock: Math.max(0, p.stock - 1) } : p) }))}><Minus size={12} /></button><span>{product.stock}</span><button onClick={() => updateDemo((state) => ({ ...state, products: state.products.map((p) => p.id === product.id ? { ...p, stock: p.stock + 1 } : p) }))}><Plus size={12} /></button></div><Pill tone={product.stock ? "green" : "gold"}>{product.stock ? "Active" : "Out of stock"}</Pill><button className="row-remove" title="Remove sample listing" onClick={() => { updateDemo((state) => ({ ...state, products: state.products.filter((p) => p.id !== product.id) })); toast("Listing removed from local demo"); }}>Remove</button></div>)}</div> : <EmptyState icon={Boxes} title="No active listings" text="Add your first part to the demo catalogue." action="Add listing" onAction={onAddProduct} />}</div>;
+  if (activeTab === "Buyer requests") return <div className="panel-card"><div className="panel-heading"><div><h2>Requests from buyers</h2><p>Respond with price and availability.</p></div></div>{demo.requests.length ? <div className="seller-request-list">{demo.requests.map((request) => <div className="seller-request-card" key={request.id}><div className="seller-request-top"><div><span className="eyebrow">{request.id} · {request.createdAt}</span><h3>{request.name}</h3><p>{request.make} {request.model} {request.year} · {request.location}</p></div><Pill tone="blue">Open request</Pill></div><div className="seller-request-description">{request.description || "No additional description provided."}{request.partNumber && <span>Part number: {request.partNumber}</span>}</div>{quoteRequest === request.name ? <form className="quote-form" onSubmit={(e) => { e.preventDefault(); onQuote(e.currentTarget, request.name); onQuoteStart(null); }}><label>Quotation price (₦)<input type="number" name="quotePrice" required min="1" placeholder="e.g. 45000" /></label><label>Availability<input name="availability" defaultValue="Available · Pickup in Abuja" /></label><label>Validity<select name="validity"><option>Valid for 48 hours</option><option>Valid for 24 hours</option><option>Valid until tomorrow</option></select></label><button className="btn btn-primary btn-small" type="submit">Send quote <Send size={14} /></button><button className="btn btn-text btn-small" type="button" onClick={() => onQuoteStart(null)}>Cancel</button></form> : <div className="seller-request-actions"><button className="btn btn-primary btn-small" onClick={() => onQuoteStart(request.name)}><FileImage size={15} /> Send quotation</button><button className="btn btn-outline btn-small" onClick={() => onMessages("Garki Auto Hub")}><MessageCircle size={15} /> Ask buyer</button></div>}</div>)}</div> : <EmptyState icon={Search} title="No new requests" text="Buyer requests that match your stock will appear here." />}</div>;
+  if (activeTab === "Orders") return <OrdersTable role="seller" orders={demo.orders} onStatus={setOrderStatus} />;
+  return <><div className="metrics-grid"><MetricCard label="Active listings" value={String(listings.length)} note={`${listings.filter((item) => item.stock > 0).length} with stock available`} icon={Boxes} /><MetricCard label="New buyer requests" value={String(demo.requests.length)} note="Ready for a response" icon={Search} tone="blue" /><MetricCard label="Pending quotations" value={String(demo.quotes.filter((q) => q.status === "Awaiting response").length)} note="Awaiting buyer review" icon={FileImage} tone="gold" /><MetricCard label="Active orders" value={String(demo.orders.filter((o) => !["Completed", "Cancelled"].includes(o.status)).length)} note="In your fulfilment queue" icon={Package} tone="charcoal" /></div><div className="dashboard-columns"><div className="panel-card"><div className="panel-heading"><div><h2>Inventory snapshot</h2><p>Your latest sample listings.</p></div><button className="text-link" onClick={onAddProduct}>Add a part <Plus size={14} /></button></div>{listings.slice(0, 3).map((product) => <div className="seller-mini-listing" key={product.id}><img src={product.image} alt="" /><span><strong>{product.name}</strong><small>{product.stock} available · {product.category}</small></span><b>{money(product.price)}</b></div>)}</div><div className="panel-card earnings-card"><div className="panel-heading"><div><h2>Earnings & commission</h2><p>Marketplace settings, not an assumed rate.</p></div><span className="earnings-icon"><CircleDollarSign size={19} /></span></div><strong className="earnings-value">{money(0)}</strong><span className="earnings-note">Demo total · no real transactions recorded</span><div className="earnings-divider" /><div className="earnings-row"><span>Commission rate</span><Pill tone="gold">{demo.commissionPercent === null ? "Not configured" : `${demo.commissionPercent}% · demo setting`}</Pill></div><button className="text-link" onClick={() => toast.info("Commission is configurable in the admin demo.")}>How commission works <ArrowRight size={14} /></button></div></div></>;
+}
+
+function AdminDashboard({ activeTab, setActiveTab, demo, updateDemo, commissionInput, setCommissionInput, appFilter, setAppFilter, setOrderStatus }: {
+  activeTab: string; setActiveTab: (tab: string) => void; demo: DemoState; updateDemo: (updater: (state: DemoState) => DemoState) => void; commissionInput: string; setCommissionInput: (value: string) => void; appFilter: string; setAppFilter: (value: string) => void; setOrderStatus: (id: string, status: Order["status"]) => void;
+}) {
+  const [listingsFilter, setListingsFilter] = useState("All listings");
+  const applications = [...DEMO_SELLERS, ...demo.sellerApplications];
+  const pendingApplications = applications.filter((seller) => !demo.approvedSellerNames.includes(seller.name) && !demo.rejectedSellerNames.includes(seller.name));
+  if (activeTab === "Seller applications") return <SellerApplicationsPanel applications={applications} demo={demo} updateDemo={updateDemo} appFilter={appFilter} setAppFilter={setAppFilter} />;
+  if (activeTab === "Listings") return <div className="panel-card"><div className="panel-heading"><div><h2>Product listings</h2><p>Review catalogue content and remove misleading demo listings.</p></div><select className="compact-select" value={listingsFilter} onChange={(e) => setListingsFilter(e.target.value)}><option>All listings</option><option>Brand New</option><option>Fairly Used</option><option>Out of stock</option></select></div><div className="inventory-table"><div className="table-header"><span>Part listing</span><span>Price</span><span>Stock</span><span>Seller</span><span>Actions</span></div>{demo.products.filter((product) => listingsFilter === "All listings" || product.condition === listingsFilter || listingsFilter === "Out of stock" && product.stock === 0).map((product) => <div className="inventory-row" key={product.id}><span className="inventory-product"><img src={product.image} alt="" /><span><strong>{product.name}</strong><small>{product.vehicle} · {product.id}</small></span></span><strong>{money(product.price)}</strong><span>{product.stock}</span><span>{product.seller}</span><button className="row-remove" onClick={() => { updateDemo((state) => ({ ...state, products: state.products.filter((p) => p.id !== product.id) })); toast("Listing removed from local demo"); }}>Remove</button></div>)}</div></div>;
+  if (activeTab === "Orders & transactions") return <><div className="metrics-grid"><MetricCard label="Orders tracked" value={String(demo.orders.length)} note="Sample orders in this browser" icon={Package} /><MetricCard label="Sandbox confirmations" value={String(demo.orders.filter((o) => o.status.includes("Sandbox")).length)} note="Not provider-verified payments" icon={CreditCard} tone="gold" /><MetricCard label="Platform commission" value={demo.commissionPercent === null ? "Not set" : `${demo.commissionPercent}%`} note="Administrator-configured only" icon={CircleDollarSign} tone="blue" /><MetricCard label="Refunds / cancellations" value={String(demo.orders.filter((o) => o.status === "Cancelled").length)} note="Tracked separately" icon={Activity} tone="charcoal" /></div><OrdersTable role="admin" orders={demo.orders} onStatus={setOrderStatus} /></>;
+  if (activeTab === "Commission settings") return <div className="panel-card commission-panel"><span className="commission-emblem"><CircleDollarSign size={24} /></span><span className="eyebrow">MARKETPLACE REVENUE</span><h2>Configure commission</h2><p>No commission rate is assumed. Set a demo value to see how the earnings view could calculate order allocations.</p><form onSubmit={(e) => { e.preventDefault(); const value = commissionInput.trim() ? Number(commissionInput) : NaN; if (!Number.isFinite(value) || value < 0 || value > 100) { toast.error("Enter a commission between 0 and 100 percent."); return; } updateDemo((state) => ({ ...state, commissionPercent: value })); toast.success("Demo commission setting saved"); }}><label>Platform commission <div className="commission-input-wrap"><input type="number" min="0" max="100" step="0.1" value={commissionInput} onChange={(e) => setCommissionInput(e.target.value)} placeholder="Enter a rate" /><span>%</span></div></label><button className="btn btn-primary" type="submit">Save demo setting <Check size={15} /></button></form>{demo.commissionPercent !== null && <div className="commission-preview"><strong>Example allocation on ₦100,000</strong><div><span>Order value</span><b>{money(100000)}</b></div><div><span>Platform commission ({demo.commissionPercent}%)</span><b>{money(100000 * demo.commissionPercent / 100)}</b></div><div><span>Payment fee</span><b>Not configured</b></div><div><span>Seller payout before fees</span><b>{money(100000 * (1 - demo.commissionPercent / 100))}</b></div><small>Illustrative arithmetic only. No payout schedule or gateway fees are configured.</small></div>}</div>;
+  if (activeTab === "Reported issues") return <div className="panel-card"><div className="panel-heading"><div><h2>Reported issues</h2><p>Review marketplace reports and follow-up actions.</p></div></div><EmptyState icon={Bell} title="No reports in this demo" text="Reported listings and transaction issues will appear here once the workflow is connected." /></div>;
+  return <><div className="admin-welcome-card"><div><span className="eyebrow eyebrow-light">A CLEAR VIEW OF THE MARKETPLACE</span><h2>Trust starts with the details.</h2><p>Review seller applications, listings and sandbox order records in one place.</p><button className="btn btn-lime" onClick={() => window.dispatchEvent(new CustomEvent("fixlink-admin-review"))}>Review applications <ArrowRight size={15} /></button></div><span className="admin-welcome-icon"><ShieldCheck size={46} strokeWidth={1.3} /></span><span className="admin-orbit admin-orbit-1" /><span className="admin-orbit admin-orbit-2" /></div><div className="metrics-grid admin-metrics"><MetricCard label="Registered users" value="18" note="Illustrative demo count" icon={UserRound} /><MetricCard label="Seller applications" value={String(DEMO_SELLERS.filter((s) => !demo.approvedSellerNames.includes(s.name)).length)} note="Awaiting review in this demo" icon={Store} tone="blue" /><MetricCard label="Active listings" value={String(demo.products.length)} note="Sample Abuja catalogue" icon={Package} tone="gold" /><MetricCard label="Orders to monitor" value={String(demo.orders.length)} note="Sandbox / sample records" icon={Activity} tone="charcoal" /></div><div className="dashboard-columns"><div className="panel-card"><div className="panel-heading"><div><h2>Seller applications</h2><p>Check business details before approving.</p></div><button className="text-link" onClick={() => window.dispatchEvent(new CustomEvent("fixlink-admin-apps"))}>Review queue <ArrowRight size={14} /></button></div>{DEMO_SELLERS.map((seller) => <div className="admin-mini-app" key={seller.name}><span className="admin-app-monogram">{seller.name.slice(0, 2).toUpperCase()}</span><span><strong>{seller.name}</strong><small>{seller.location}</small></span><Pill tone={demo.approvedSellerNames.includes(seller.name) ? "green" : "blue"}>{demo.approvedSellerNames.includes(seller.name) ? "Approved" : "Review"}</Pill></div>)}</div><div className="panel-card admin-settings-summary"><div className="panel-heading"><div><h2>Commission record</h2><p>Rate requires admin configuration.</p></div><Settings size={18} /></div><strong>{demo.commissionPercent === null ? "No rate set" : `${demo.commissionPercent}%`}</strong><span>Total value · commission · fees · seller payout are separate records.</span><button className="btn btn-outline btn-small" onClick={() => window.dispatchEvent(new CustomEvent("fixlink-admin-commission"))}>Configure commission</button></div></div><AdminTabEventBridge setActiveTab={setActiveTab} /></>;
+}
+
+function SellerApplicationsPanel({ applications, demo, updateDemo, appFilter, setAppFilter }: {
+  applications: typeof DEMO_SELLERS; demo: DemoState; updateDemo: (updater: (state: DemoState) => DemoState) => void; appFilter: string; setAppFilter: (value: string) => void;
+}) {
+  const visible = applications.filter((seller) => {
+    const approved = demo.approvedSellerNames.includes(seller.name);
+    const rejected = demo.rejectedSellerNames.includes(seller.name);
+    return appFilter === "All applications" || appFilter === "Pending review" && !approved && !rejected || appFilter === "Approved" && approved || appFilter === "Rejected" && rejected;
+  });
+  return <div className="panel-card"><div className="panel-heading"><div><h2>Seller applications</h2><p>Review submitted business information before enabling listings.</p></div><select className="compact-select" value={appFilter} onChange={(e) => setAppFilter(e.target.value)}><option>Pending review</option><option>Approved</option><option>Rejected</option><option>All applications</option></select></div><div className="admin-app-list">{visible.length ? visible.map((seller, index) => {
+    const approved = demo.approvedSellerNames.includes(seller.name);
+    const rejected = demo.rejectedSellerNames.includes(seller.name);
+    return <div className="admin-app-card" key={seller.name}><span className="admin-app-monogram">{seller.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</span><div className="admin-app-info"><strong>{seller.name}</strong><span><MapPin size={13} /> {seller.location} <i /> Submitted {seller.submitted}</span><small><FileImage size={13} /> {seller.documents} · Demo only; files not uploaded</small></div><Pill tone={approved ? "green" : rejected ? "gold" : "blue"}>{approved ? "Approved" : rejected ? "Rejected" : "Under review"}</Pill><div className="admin-app-actions">{!approved && <button className="btn btn-primary btn-small" onClick={() => { updateDemo((state) => ({ ...state, approvedSellerNames: [...state.approvedSellerNames.filter((name) => name !== seller.name), seller.name], rejectedSellerNames: state.rejectedSellerNames.filter((name) => name !== seller.name) })); toast.success(`${seller.name} approved in demo`); }}>Approve</button>}{!rejected && <button className="btn btn-outline btn-small" onClick={() => { updateDemo((state) => ({ ...state, approvedSellerNames: state.approvedSellerNames.filter((name) => name !== seller.name), rejectedSellerNames: [...state.rejectedSellerNames, seller.name] })); toast("Application rejected in demo"); }}>Reject</button>}</div><span className="admin-app-index">0{index + 1}</span></div>;
+  }) : <EmptyState icon={Store} title="No applications in this view" text="Try another review filter, or submit an application from the homepage demo." />}</div><div className="admin-disclaimer"><ShieldCheck size={16} /><span>Demo applications only. Business registration and ID documents have not been verified.</span></div></div>;
+}
+
+function AdminTabEventBridge({ setActiveTab }: { setActiveTab: (tab: string) => void }) {
+  useEffect(() => {
+    const apps = () => setActiveTab("Seller applications"); const commission = () => setActiveTab("Commission settings");
+    window.addEventListener("fixlink-admin-apps", apps); window.addEventListener("fixlink-admin-review", apps); window.addEventListener("fixlink-admin-commission", commission);
+    return () => { window.removeEventListener("fixlink-admin-apps", apps); window.removeEventListener("fixlink-admin-review", apps); window.removeEventListener("fixlink-admin-commission", commission); };
+  }, [setActiveTab]);
+  return null;
+}
+
+function OrdersTable({ role, orders, onStatus }: { role: Role; orders: Order[]; onStatus: (id: string, status: Order["status"]) => void }) {
+  const options: Order["status"][] = ["Pending Payment", "Processing", "Ready for Pickup", "Shipped", "Completed", "Cancelled"];
+  return <div className="panel-card"><div className="panel-heading"><div><h2>{role === "seller" ? "Orders to fulfil" : role === "admin" ? "Order & transaction records" : "Your order history"}</h2><p>{role === "buyer" ? "Follow the order status and seller fulfilment." : "Update the demo fulfilment status as the order progresses."}</p></div>{role === "buyer" && <Pill tone="blue">{orders.length} orders</Pill>}</div>{orders.length ? <div className="orders-table"><div className="orders-table-head"><span>Order</span><span>Item(s)</span><span>Date</span><span>Total</span><span>Status</span>{role !== "buyer" && <span>Update</span>}</div>{orders.map((order) => <div className="orders-table-row" key={order.id}><span><strong>{order.id}</strong><small>{order.seller} · {order.method}</small></span><span>{order.itemNames.join(", ")}</span><span>{order.placedAt}</span><strong>{money(order.total)}</strong><Pill tone={order.status.includes("Sandbox") ? "gold" : order.status === "Completed" ? "green" : order.status === "Cancelled" ? "neutral" : "blue"}>{order.status}</Pill>{role !== "buyer" && <select aria-label={`Update status for ${order.id}`} value={order.status} onChange={(e) => onStatus(order.id, e.target.value as Order["status"])}><option value={order.status}>{order.status}</option>{options.filter((status) => status !== order.status).map((status) => <option key={status}>{status}</option>)}</select>}</div>)}</div> : <EmptyState icon={Package} title="No orders to show" text="New order records appear here as buyers complete checkout." />}{role === "admin" && <div className="admin-disclaimer"><CreditCard size={15} /> Sandbox confirmations are not provider-verified payments or financial transactions.</div>}</div>;
+}
+
+function MessagesPanel({ demo, onMessages, updateDemo }: { demo: DemoState; onMessages: (seller?: string) => void; updateDemo: (updater: (state: DemoState) => DemoState) => void }) {
+  const conversations = Object.entries(demo.messages);
+  const [selected, setSelected] = useState(conversations[0]?.[0] || "Garki Auto Hub");
+  const [draft, setDraft] = useState("");
+  const messages = demo.messages[selected] || [];
+  return <div className="messages-panel"><aside className="conversation-list"><div className="conversation-heading"><div><h2>Conversations</h2><p>{conversations.length} seller chats</p></div><button onClick={() => onMessages("Garki Auto Hub")}><Plus size={17} /></button></div>{conversations.map(([seller, items]) => <button className={selected === seller ? "conversation-item conversation-active" : "conversation-item"} key={seller} onClick={() => setSelected(seller)}><span className="conversation-avatar">{seller.slice(0, 2).toUpperCase()}</span><span><strong>{seller}</strong><small>{items[items.length - 1]?.body || "Start a conversation"}</small></span><span className="conversation-time">Now</span></button>)}</aside><section className="chat-pane"><div className="chat-header"><span className="conversation-avatar">{selected.slice(0, 2).toUpperCase()}</span><div><strong>{selected}</strong><small><span className="online-dot" /> Local seller · Abuja</small></div><Verified /></div><div className="chat-context"><Package size={16} /><span><strong>About a product or order?</strong><small>Keep fitment and stock questions in context.</small></span></div><div className="chat-messages">{messages.length ? messages.map((message) => <div className={`chat-message ${message.mine ? "chat-mine" : ""}`} key={message.id}><p>{message.body}</p><small>{message.mine ? "You" : message.sender} · {message.sentAt}</small></div>) : <div className="chat-empty"><MessageCircle size={23} /><strong>Start a conversation</strong><span>Ask about stock, compatibility or pickup.</span></div>}</div><form className="chat-composer" onSubmit={(e) => { e.preventDefault(); const body = draft.trim(); if (!body) return; updateDemo((state) => ({ ...state, messages: { ...state.messages, [selected]: [...(state.messages[selected] || []), { id: `m-${Date.now()}`, sender: "You", body, sentAt: new Date().toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit" }), mine: true }] } })); setDraft(""); toast.success("Message sent in the local demo"); }}><input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Write a message to the seller…" /><button className="btn btn-primary" type="submit" aria-label="Send message"><Send size={16} /></button></form><small className="chat-disclaimer">Messages are stored in local browser demo data; no image is uploaded.</small></section></div>;
 }

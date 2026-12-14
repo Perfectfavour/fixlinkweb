@@ -1,14 +1,21 @@
 # FixLink AutoTech
 
-React / Express / tRPC / Drizzle starter, adapted from the Sandbox web-db-user template.
+FixLink is currently a **frontend-only, interactive Abuja marketplace demo** for car owners, mechanics, spare-parts sellers, and administrators. Use **Explore demo / Demo workspaces** in the running app to enter a role-specific workspace. No real accounts or marketplace services are connected.
 
-- `pnpm dev`: development server; honors `PORT` (default 3000).
-- `pnpm build` / `pnpm start`: build and serve `dist/index.js` and `dist/public/`.
-- `pnpm db:migrate`: apply checked-in migrations. `pnpm db:push`: generate and apply new schema changes.
-- `pnpm check` / `pnpm test`: types and application tests.
+## Run locally
 
-Start with the Webdev skill's default-template guide. Platform login, storage, payments and service contracts live in its shared references; read the relevant capability before extending its helper.
+- `pnpm install`
+- `pnpm dev` (development server; honors `PORT`, default 3000)
+- `pnpm check` / `pnpm test`
+- `pnpm build` / `pnpm start`
 
-`server/_core/publicConfig.ts` exposes only named public runtime values. Private keys stay server-side. The platform serves managed `/manus-storage/` assets; the application does not register a second proxy.
+## Demo behavior and limits
 
-Platform configuration is readable and editable through `webdev.config`. Default settings are initial values, not enforced constraints. The agent may modify the files, commands and configuration or follow the flexible guide for another stack.
+- Listings and sample Abuja sellers are demonstration content. Demo edits use browser `localStorage` on this device only; they are not authoritative records and are not shared with other users/devices. Clearing browser storage resets the demo data.
+- Seller applications, part requests, quotations, messages, inventory edits, and order-state changes demonstrate the intended journeys only. Selected files are not uploaded; only filenames may be shown locally.
+- Checkout is explicitly sandbox-only. No payment is processed, no funds move, and no seller payout occurs.
+- Role switching is a UI demonstration, not access control. Do not enter sensitive or real customer information.
+
+## Later production setup
+
+Backend, durable database records, real registration/login and server-enforced role authorization, seller verification, secure messaging, transactional order/commission/refund/payout handling, and payment-provider integration with server-side verification and webhooks are intentionally deferred until separately approved. The project includes starter Express/tRPC/Drizzle infrastructure, but the marketplace workflows do not currently use it for authoritative business records. Configure and test production secrets, migrations, authentication, and payment credentials before any live launch.
