@@ -2,6 +2,8 @@
 
 FixLink AutoTech is an Abuja-focused marketplace for car owners, mechanics, spare-parts sellers, and administrators. Backend services and persistent accounts are planned for a later phase.
 
+**Live site:** [fixlinkweb.vercel.app](https://fixlinkweb.vercel.app/)
+
 ## Features
 
 - Browse and filter auto parts, manage a cart, and try the checkout flow.
