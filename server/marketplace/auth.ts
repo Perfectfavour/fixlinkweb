@@ -177,6 +177,11 @@ marketplaceAuthRouter.post("/register", async (req, res, next) => {
     };
     const result = await accounts.insertOne(account as AccountDocument);
     const created = { ...account, _id: result.insertedId } as AccountDocument;
+    if (role === "seller") {
+      const businessName = typeof req.body?.businessName === "string" ? req.body.businessName.trim().slice(0, 160) : name;
+      const evidence = Array.isArray(req.body?.evidence) ? req.body.evidence.slice(0, 10).map((item: any) => ({ label: typeof item?.label === "string" ? item.label.trim().slice(0, 80) : "", url: typeof item?.url === "string" ? item.url.trim().slice(0, 500) : "" })).filter((item: any) => item.label && /^https:\/\//i.test(item.url)) : [];
+      await (await mongoCollection<any>("sellerApplications")).insertOne({ sellerId: result.insertedId, email, businessName: businessName || name, registrationNumber: typeof req.body?.registrationNumber === "string" ? req.body.registrationNumber.trim().slice(0, 100) : "", evidence, status: "pending", submittedAt: now, updatedAt: now });
+    }
     if (status === "active") await createSession(result.insertedId, res);
     res.status(201).json({ account: safeIdentity(created), requiresReview: status === "pending" });
   } catch (error) {

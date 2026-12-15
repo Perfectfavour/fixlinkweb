@@ -60,6 +60,8 @@ export type Order = {
   seller: string;
   method: "Pickup" | "Seller delivery";
   buyerEmail?: string;
+  productIds?: string[];
+  reference?: string;
 };
 
 export type Message = {

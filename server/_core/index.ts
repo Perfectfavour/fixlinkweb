@@ -9,6 +9,7 @@ import { marketplaceAuthRouter } from "../marketplace/auth";
 import { marketplacePaymentRouter } from "../marketplace/payments";
 import { marketplaceRouter } from "../marketplace/routes";
 import { marketplaceCommunityRouter } from "../marketplace/community";
+import { marketplaceAdminRouter } from "../marketplace/admin";
 import { getMongoDatabase } from "../marketplace/mongo";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
@@ -70,6 +71,7 @@ async function startServer() {
   app.use("/api/marketplace/payments", marketplacePaymentRouter);
   app.use("/api/marketplace", marketplaceRouter);
   app.use("/api/marketplace", marketplaceCommunityRouter);
+  app.use("/api/marketplace", marketplaceAdminRouter);
   app.get("/api/platform/config.js", (_req, res) => {
     res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
   });

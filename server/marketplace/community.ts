@@ -119,11 +119,13 @@ router.get("/reviews", asyncRoute(async (req, res) => {
 router.post("/reviews", requireMarketplaceIdentity, requireMarketplaceRole("buyer", "mechanic"), asyncRoute(async (req, res) => {
   const user = identity(req); const { targetType, targetId, eligibilityId } = req.body ?? {}; const rating = Number(req.body?.rating); const text = String(req.body?.text || "").trim();
   if (!["product", "mechanic"].includes(targetType) || typeof targetId !== "string" || !targetId || !Number.isInteger(rating) || rating < 1 || rating > 5 || text.length > 2000) { res.status(400).json({ error: "Review details are invalid" }); return; }
-  let eligible = false;
-  if (targetType === "product") eligible = Boolean(await (await mongoCollection<any>("orders")).findOne({ buyerId: user._id, status: { $in: ["Paid", "Processing", "Completed"] }, "items.productId": targetId }));
-  else eligible = Boolean(await (await mongoCollection<any>("serviceRequests")).findOne({ _id: ObjectId.isValid(String(eligibilityId)) ? new ObjectId(String(eligibilityId)) : null, customerId: user._id, mechanicId: targetId, status: "Completed" }));
+  let eligible = false; let verifiedEligibilityId = String(eligibilityId || targetId);
+  if (targetType === "product") {
+    const order = await (await mongoCollection<any>("orders")).findOne({ buyerId: user._id, status: "Completed", "items.productId": targetId, ...(typeof eligibilityId === "string" && eligibilityId !== targetId ? { reference: eligibilityId } : {}) });
+    eligible = Boolean(order); if (order) verifiedEligibilityId = order.reference;
+  } else eligible = Boolean(await (await mongoCollection<any>("serviceRequests")).findOne({ _id: ObjectId.isValid(String(eligibilityId)) ? new ObjectId(String(eligibilityId)) : null, customerId: user._id, mechanicId: targetId, status: "Completed" }));
   if (!eligible) { res.status(403).json({ error: "A completed purchase or service is required to review" }); return; }
-  const review = { id: `R-${id()}`, targetType, targetId, eligibilityId: String(eligibilityId || targetId), authorId: user._id, authorName: user.name, rating, text, status: "published", createdAt: new Date() };
+  const review = { id: `R-${id()}`, targetType, targetId, eligibilityId: verifiedEligibilityId, authorId: user._id, authorName: user.name, rating, text, status: "published", createdAt: new Date() };
   try { await (await mongoCollection<any>("reviews")).insertOne(review); } catch { res.status(409).json({ error: "A review was already submitted for this transaction" }); return; }
   const collection = targetType === "product" ? "products" : "mechanics"; await (await mongoCollection<any>(collection)).updateOne({ id: targetId }, [{ $set: { reviewCount: { $add: [{ $ifNull: ["$reviewCount", 0] }, 1] }, rating: { $divide: [{ $add: [{ $multiply: [{ $ifNull: ["$rating", 0] }, { $ifNull: ["$reviewCount", 0] }] }, rating] }, { $add: [{ $ifNull: ["$reviewCount", 0] }, 1] }] } } }]);
   res.status(201).json({ review });

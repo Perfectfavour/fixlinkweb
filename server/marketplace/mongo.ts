@@ -43,6 +43,12 @@ export async function getMongoDatabase(): Promise<Db> {
       nextDatabase.collection("quotes").createIndex({ partRequestId: 1, sellerId: 1 }),
       nextDatabase.collection("reviews").createIndex({ targetId: 1, createdAt: -1 }),
       nextDatabase.collection("reviews").createIndex({ authorId: 1, eligibilityId: 1 }, { unique: true, sparse: true }),
+      nextDatabase.collection("sellerApplications").createIndex({ sellerId: 1 }, { unique: true }),
+      nextDatabase.collection("sellerApplications").createIndex({ status: 1, submittedAt: -1 }),
+      nextDatabase.collection("savedParts").createIndex({ userId: 1, productId: 1 }, { unique: true }),
+      nextDatabase.collection("notifications").createIndex({ recipientId: 1, createdAt: -1 }),
+      nextDatabase.collection("reports").createIndex({ status: 1, createdAt: -1 }),
+      nextDatabase.collection("settings").createIndex({ key: 1 }, { unique: true }),
     ]);
 
     client = nextClient;

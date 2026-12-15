@@ -15,7 +15,7 @@ type ProductDocument = Product & {
   createdAt: Date;
   updatedAt: Date;
 };
-type OrderLine = { productId: string; name: string; category: string; quantity: number; unitPrice: number; seller: string };
+type OrderLine = { productId: string; name: string; category: string; quantity: number; unitPrice: number; seller: string; sellerId?: ObjectId | null; sellerEmail?: string | null };
 type OrderDocument = {
   _id?: ObjectId;
   reference: string;
@@ -151,7 +151,7 @@ router.post("/orders", requireMarketplaceIdentity, requireMarketplaceRole("buyer
       res.status(409).json({ error: `The requested quantity is no longer available for ${product?.name ?? "one item"}` });
       return;
     }
-    lines.push({ productId, name: product.name, category: product.category, quantity, unitPrice: product.price, seller: product.seller });
+    lines.push({ productId, name: product.name, category: product.category, quantity, unitPrice: product.price, seller: product.seller, sellerId: product.sellerId ?? null, sellerEmail: product.sellerEmail?.toLowerCase() ?? null });
   }
   const totalNaira = lines.reduce((total, line) => total + line.unitPrice * line.quantity, 0);
   if (!Number.isSafeInteger(totalNaira) || totalNaira < 1) {
@@ -178,9 +178,9 @@ router.post("/orders", requireMarketplaceIdentity, requireMarketplaceRole("buyer
 router.get("/orders", requireMarketplaceIdentity, asyncRoute(async (req, res) => {
   const user = asIdentity(req);
   const orders = await mongoCollection<OrderDocument>("orders");
-  const filter = user.role === "admin" ? {} : user.role === "seller" ? { "items.seller": user.name } : { buyerId: user._id };
+  const filter = user.role === "admin" ? {} : user.role === "seller" ? { "items.sellerId": user._id } : { buyerId: user._id };
   const rows = await orders.find(filter).sort({ createdAt: -1 }).limit(100).toArray();
-  res.json({ orders: rows.map((order) => ({ ...order, id: order.reference, total: order.totalNaira, itemNames: order.items.map((item) => `${item.quantity} × ${item.name}`), placedAt: order.createdAt.toISOString() })) });
+  res.json({ orders: rows.map((order) => ({ ...order, id: order.reference, transactionId: order.reference, total: order.totalNaira, itemNames: order.items.map((item) => `${item.quantity} × ${item.name}`), placedAt: order.createdAt.toISOString() })) });
 }));
 
 router.post("/bookings", requireMarketplaceIdentity, requireMarketplaceRole("buyer", "mechanic"), asyncRoute(async (req, res) => {
