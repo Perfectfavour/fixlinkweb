@@ -4,6 +4,7 @@ import { ObjectId } from "mongodb";
 import type { Product } from "../../client/src/lib/demo-marketplace";
 import { getMarketplaceIdentity, requireMarketplaceIdentity, requireMarketplaceRole } from "./auth";
 import { mongoCollection } from "./mongo";
+import { parseUpload, publicUpload } from "./uploads";
 
 const router = Router();
 
@@ -15,7 +16,7 @@ type ProductDocument = Product & {
   createdAt: Date;
   updatedAt: Date;
 };
-type OrderLine = { productId: string; name: string; category: string; quantity: number; unitPrice: number; seller: string; sellerId?: ObjectId | null; sellerEmail?: string | null };
+type OrderLine = { itemId: string; status: "Pending Payment" | "Paid" | "Processing" | "Completed" | "Cancelled"; commissionPercent: number; grossNaira: number; commissionNaira: number; sellerNetNaira: number; productId: string; name: string; category: string; quantity: number; unitPrice: number; seller: string; sellerId?: ObjectId | null; sellerEmail?: string | null };
 type OrderDocument = {
   _id?: ObjectId;
   reference: string;
@@ -48,6 +49,7 @@ type ServiceRequestDocument = {
   updatedAt: Date;
 };
 type PartRequestDocument = {
+  referenceImage?: any;
   _id?: ObjectId;
   customerId: ObjectId;
   customerEmail: string;
@@ -151,7 +153,8 @@ router.post("/orders", requireMarketplaceIdentity, requireMarketplaceRole("buyer
       res.status(409).json({ error: `The requested quantity is no longer available for ${product?.name ?? "one item"}` });
       return;
     }
-    lines.push({ productId, name: product.name, category: product.category, quantity, unitPrice: product.price, seller: product.seller, sellerId: product.sellerId ?? null, sellerEmail: product.sellerEmail?.toLowerCase() ?? null });
+    const setting = await (await mongoCollection<any>("settings")).findOne({ key: "commission" }); const commissionPercent = Number(setting?.value ?? 0);
+    lines.push({ itemId: randomUUID(), status: "Pending Payment", commissionPercent, grossNaira: product.price * quantity, commissionNaira: Math.round(product.price * quantity * commissionPercent / 100), sellerNetNaira: product.price * quantity - Math.round(product.price * quantity * commissionPercent / 100), productId, name: product.name, category: product.category, quantity, unitPrice: product.price, seller: product.seller, sellerId: product.sellerId ?? null, sellerEmail: product.sellerEmail?.toLowerCase() ?? null });
   }
   const totalNaira = lines.reduce((total, line) => total + line.unitPrice * line.quantity, 0);
   if (!Number.isSafeInteger(totalNaira) || totalNaira < 1) {
@@ -180,7 +183,7 @@ router.get("/orders", requireMarketplaceIdentity, asyncRoute(async (req, res) =>
   const orders = await mongoCollection<OrderDocument>("orders");
   const filter = user.role === "admin" ? {} : user.role === "seller" ? { "items.sellerId": user._id } : { buyerId: user._id };
   const rows = await orders.find(filter).sort({ createdAt: -1 }).limit(100).toArray();
-  res.json({ orders: rows.map((order) => ({ ...order, id: order.reference, transactionId: order.reference, total: order.totalNaira, itemNames: order.items.map((item) => `${item.quantity} × ${item.name}`), placedAt: order.createdAt.toISOString() })) });
+  res.json({ orders: rows.map((order) => { const visibleItems = (user.role === "seller" ? order.items.filter((item: any) => item.sellerId?.equals?.(user._id) || item.sellerEmail?.toLowerCase() === user.email.toLowerCase()) : order.items).map((item: any, index: number) => ({ ...item, itemId: item.itemId || `${order.reference}:${index}`, status: item.status || order.status })); return { ...order, items: visibleItems, id: order.reference, transactionId: order.reference, total: order.totalNaira, itemNames: visibleItems.map((item) => `${item.quantity} × ${item.name}`), placedAt: order.createdAt.toISOString() }; }) });
 }));
 
 router.post("/bookings", requireMarketplaceIdentity, requireMarketplaceRole("buyer", "mechanic"), asyncRoute(async (req, res) => {
@@ -271,7 +274,10 @@ router.post("/part-requests", requireMarketplaceIdentity, requireMarketplaceRole
     res.status(400).json({ error: "Enter a part name, vehicle make, and model" });
     return;
   }
+  let referenceImage: any = undefined;
+  try { referenceImage = parseUpload(body.referenceImageDataUrl, "Part reference image"); if (referenceImage && referenceImage.mimeType === "application/pdf") throw new Error("Reference image must be JPEG, PNG, or WebP"); } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Reference image is invalid" }); return; }
   const request: PartRequestDocument = {
+    ...(referenceImage ? { referenceImage } : {}),
     customerId: user._id,
     customerEmail: user.email,
     name,
@@ -286,14 +292,24 @@ router.post("/part-requests", requireMarketplaceIdentity, requireMarketplaceRole
     createdAt: new Date(),
   };
   const result = await (await mongoCollection<PartRequestDocument>("partRequests")).insertOne(request);
-  res.status(201).json({ request: { ...request, id: result.insertedId.toHexString() } });
+  const { referenceImage: storedImage, ...safeRequest } = request; res.status(201).json({ request: { ...safeRequest, hasReferenceImage: Boolean(storedImage), ...(storedImage ? { referenceImage: publicUpload(storedImage) } : {}), id: result.insertedId.toHexString() } });
 }));
 
 router.get("/part-requests", requireMarketplaceIdentity, asyncRoute(async (req, res) => {
   const user = asIdentity(req);
   const filter = user.role === "admin" || user.role === "seller" ? {} : { customerId: user._id };
   const rows = await (await mongoCollection<PartRequestDocument>("partRequests")).find(filter).sort({ createdAt: -1 }).limit(100).toArray();
-  res.json({ requests: rows.map((request) => ({ ...request, id: request._id?.toHexString(), createdAt: request.createdAt.toISOString() })) });
+  res.json({ requests: rows.map((request) => { const { referenceImage, ...safe } = request; return { ...safe, hasReferenceImage: Boolean(referenceImage), ...(referenceImage ? { referenceImage: publicUpload(referenceImage) } : {}), id: request._id?.toHexString(), createdAt: request.createdAt.toISOString() }; }) });
+}));
+
+router.get("/part-requests/:id/reference-image", requireMarketplaceIdentity, asyncRoute(async (req, res) => {
+  if (!ObjectId.isValid(req.params.id)) { res.status(400).json({ error: "Request ID is invalid" }); return; }
+  const user = asIdentity(req); const filter = { _id: new ObjectId(req.params.id), ...(user.role === "admin" || user.role === "seller" ? {} : { customerId: user._id }) };
+  const request = await (await mongoCollection<PartRequestDocument>("partRequests")).findOne(filter);
+  const image = request?.referenceImage;
+  if (!image || typeof image.data !== "string") { res.status(404).json({ error: "Reference image not found" }); return; }
+  res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Type": image.mimeType, "Content-Disposition": `inline; filename="${image.filename}"` });
+  res.send(Buffer.from(image.data, "base64"));
 }));
 
 router.get("/session", asyncRoute(async (req, res) => {

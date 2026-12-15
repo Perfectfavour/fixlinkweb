@@ -88,6 +88,13 @@ export function verifyPaystackWebhookSignature(
   return timingSafeEqual(expected, Buffer.from(signatureHeader, "hex"));
 }
 
+async function createSellerSettlements(order: any): Promise<void> {
+  const ledger=await mongoCollection<any>("sellerSettlements");
+  for(const item of order.items||[]){const gross=Number.isSafeInteger(item.grossNaira)?item.grossNaira:item.unitPrice*item.quantity;const percent=Number.isFinite(item.commissionPercent)?item.commissionPercent:0;const commission=Number.isSafeInteger(item.commissionNaira)?item.commissionNaira:Math.round(gross*percent/100);const itemId=item.itemId||`${order.reference}:${item.productId}`;
+    try{await ledger.updateOne({idempotencyKey:`${order._id.toHexString()}:${itemId}`},{$setOnInsert:{id:`SET-${randomUUID()}`,idempotencyKey:`${order._id.toHexString()}:${itemId}`,orderId:order._id,orderReference:order.reference,itemId,productId:item.productId,sellerId:item.sellerId??null,sellerEmail:item.sellerEmail??null,sellerName:item.seller,currency:order.currency||"NGN",grossNaira:gross,commissionPercent:percent,commissionNaira:commission,sellerNetNaira:gross-commission,status:"payout_due_accounting_only",createdAt:new Date()}},{upsert:true});}catch(error){if((error as any)?.code!==11000)throw error;}
+  }
+}
+
 router.post("/initialize", requireMarketplaceIdentity, requireMarketplaceRole("buyer", "mechanic"), asyncRoute(async (req, res) => {
   const account = req.marketplaceIdentity!;
   const orderId = typeof req.body?.orderId === "string" ? req.body.orderId : "";
@@ -155,10 +162,8 @@ router.get("/verify/:reference", requireMarketplaceIdentity, requireMarketplaceR
     res.status(409).json({ paid: false, status: data.status });
     return;
   }
-  await orders.updateOne(
-    { _id: order._id, paymentReference: reference, status: "Pending Payment" },
-    { $set: { status: "Paid", paidAt: new Date(), updatedAt: new Date() } },
-  );
+  await orders.updateOne({ _id: order._id, paymentReference: reference, status: "Pending Payment" }, { $set: { status: "Paid", paidAt: new Date(), updatedAt: new Date(), "items.$[].status": "Paid" } });
+  const paidOrder=await orders.findOne({_id:order._id}); if(paidOrder) await createSellerSettlements(paidOrder);
   res.json({ paid: true, reference, orderId: order._id.toHexString() });
 }));
 
@@ -184,10 +189,8 @@ router.post("/webhook", asyncRoute(async (req, res) => {
       const orders = await mongoCollection<OrderDocument>("orders");
       const order = await orders.findOne({ paymentReference: reference, status: "Pending Payment" });
       if (order && amount === Math.round(order.totalNaira * 100)) {
-        await orders.updateOne(
-          { _id: order._id, paymentReference: reference, status: "Pending Payment" },
-          { $set: { status: "Paid", paidAt: new Date(), updatedAt: new Date() } },
-        );
+        await orders.updateOne({ _id: order._id, paymentReference: reference, status: "Pending Payment" }, { $set: { status: "Paid", paidAt: new Date(), updatedAt: new Date(), "items.$[].status": "Paid" } });
+        const paidOrder=await orders.findOne({_id:order._id});if(paidOrder)await createSellerSettlements(paidOrder);
       }
     }
   }

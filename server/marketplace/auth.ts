@@ -4,6 +4,7 @@ import { Router, type Request, type Response } from "express";
 import { ObjectId } from "mongodb";
 import { parse as parseCookieHeader } from "cookie";
 import { mongoCollection } from "./mongo";
+import { parseUpload, publicUpload } from "./uploads";
 
 const scrypt = promisify(scryptCallback);
 const SESSION_COOKIE = "fixlink_session";
@@ -166,6 +167,19 @@ marketplaceAuthRouter.post("/register", async (req, res, next) => {
     }
     const now = new Date();
     const status: AccountStatus = role === "seller" ? "pending" : "active";
+    let sellerApplication: { businessName: string; registrationNumber: string; evidence: any[] } | null = null;
+    if (role === "seller") {
+      const businessName = typeof req.body?.businessName === "string" ? req.body.businessName.trim().slice(0, 160) : name;
+      const evidenceInput = Array.isArray(req.body?.evidence) ? req.body.evidence.slice(0, 10) : [];
+      try {
+        const evidence = evidenceInput.map((item: any) => {
+          if (typeof item?.dataUrl === "string") return parseUpload(item.dataUrl, item.label);
+          const url = typeof item?.url === "string" ? item.url.trim().slice(0, 500) : "";
+          return item?.label && /^https:\/\//i.test(url) ? { label: String(item.label).trim().slice(0,80), url } : null;
+        }).filter(Boolean);
+        sellerApplication = { businessName: businessName || name, registrationNumber: typeof req.body?.registrationNumber === "string" ? req.body.registrationNumber.trim().slice(0, 100) : "", evidence };
+      } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Evidence upload is invalid" }); return; }
+    }
     const account: Omit<AccountDocument, "_id"> = {
       name,
       email,
@@ -177,11 +191,7 @@ marketplaceAuthRouter.post("/register", async (req, res, next) => {
     };
     const result = await accounts.insertOne(account as AccountDocument);
     const created = { ...account, _id: result.insertedId } as AccountDocument;
-    if (role === "seller") {
-      const businessName = typeof req.body?.businessName === "string" ? req.body.businessName.trim().slice(0, 160) : name;
-      const evidence = Array.isArray(req.body?.evidence) ? req.body.evidence.slice(0, 10).map((item: any) => ({ label: typeof item?.label === "string" ? item.label.trim().slice(0, 80) : "", url: typeof item?.url === "string" ? item.url.trim().slice(0, 500) : "" })).filter((item: any) => item.label && /^https:\/\//i.test(item.url)) : [];
-      await (await mongoCollection<any>("sellerApplications")).insertOne({ sellerId: result.insertedId, email, businessName: businessName || name, registrationNumber: typeof req.body?.registrationNumber === "string" ? req.body.registrationNumber.trim().slice(0, 100) : "", evidence, status: "pending", submittedAt: now, updatedAt: now });
-    }
+    if (sellerApplication) await (await mongoCollection<any>("sellerApplications")).insertOne({ sellerId: result.insertedId, email, ...sellerApplication, status: "pending", submittedAt: now, updatedAt: now });
     if (status === "active") await createSession(result.insertedId, res);
     res.status(201).json({ account: safeIdentity(created), requiresReview: status === "pending" });
   } catch (error) {

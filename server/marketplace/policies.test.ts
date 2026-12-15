@@ -27,3 +27,18 @@ describe("marketplace write policies", () => {
     expect(orderHasSeller(null, owner, "seller@example.com")).toBe(false);
   });
 });
+
+describe("item fulfillment access and transition policies", () => {
+  it("supports only paid-to-processing/cancelled and processing-to-completed/cancelled for lines", () => {
+    expect(isFulfillmentTransitionAllowed("Paid", "Processing")).toBe(true);
+    expect(isFulfillmentTransitionAllowed("Paid", "Cancelled")).toBe(true);
+    expect(isFulfillmentTransitionAllowed("Processing", "Completed")).toBe(true);
+    expect(isFulfillmentTransitionAllowed("Completed", "Processing")).toBe(false);
+    expect(isFulfillmentTransitionAllowed("Pending Payment", "Processing")).toBe(false);
+  });
+  it("does not grant one seller ownership of another seller's order line", () => {
+    const sellerA = new ObjectId(); const sellerB = new ObjectId();
+    expect(orderHasSeller([{ itemId: "line-a", sellerId: sellerA }], sellerA, "a@example.test")).toBe(true);
+    expect(orderHasSeller([{ itemId: "line-b", sellerId: sellerB }], sellerA, "a@example.test")).toBe(false);
+  });
+});

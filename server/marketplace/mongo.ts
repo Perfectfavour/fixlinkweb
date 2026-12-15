@@ -34,6 +34,8 @@ export async function getMongoDatabase(): Promise<Db> {
       nextDatabase.collection("serviceListings").createIndex({ mechanicId: 1, category: 1, status: 1 }),
       nextDatabase.collection("orders").createIndex({ buyerId: 1, createdAt: -1 }),
       nextDatabase.collection("orders").createIndex({ reference: 1 }, { unique: true }),
+      nextDatabase.collection("sellerSettlements").createIndex({ idempotencyKey: 1 }, { unique: true }),
+      nextDatabase.collection("sellerSettlements").createIndex({ sellerId: 1, createdAt: -1 }),
       nextDatabase.collection("serviceRequests").createIndex({ customerId: 1, createdAt: -1 }),
       nextDatabase.collection("serviceRequests").createIndex({ mechanicId: 1, createdAt: -1 }),
       nextDatabase.collection("partRequests").createIndex({ customerId: 1, createdAt: -1 }),

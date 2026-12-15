@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import { requireMarketplaceIdentity, requireMarketplaceRole } from "./auth";
 import { mongoCollection } from "./mongo";
 import { isFulfillmentTransitionAllowed, orderHasSeller, validCommissionPercent } from "./policies";
+import { parseUpload, publicUpload } from "./uploads";
 
 const router = Router();
 const asyncRoute = (fn: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) => { void fn(req, res).catch(next); };
@@ -12,15 +13,33 @@ const text = (v: unknown, max: number) => typeof v === "string" ? v.trim().slice
 // Seller application documents contain only reviewable business metadata and evidence URLs; never credentials.
 router.post("/seller-applications", requireMarketplaceIdentity, requireMarketplaceRole("seller"), asyncRoute(async (req, res) => {
   const user = me(req); const businessName = text(req.body?.businessName, 160); const registrationNumber = text(req.body?.registrationNumber, 100);
-  const evidence = Array.isArray(req.body?.evidence) ? req.body.evidence.slice(0, 10).map((e: any) => ({ label: text(e?.label, 80), url: text(e?.url, 500) })) : [];
-  if (!businessName || evidence.some((e: any) => !e.label || !/^https:\/\//i.test(e.url))) { res.status(400).json({ error: "Provide a business name and valid HTTPS evidence links" }); return; }
+  let evidence: any[];
+  try {
+    evidence = Array.isArray(req.body?.evidence) ? req.body.evidence.slice(0, 10).map((item: any) => {
+      const label = text(item?.label, 80);
+      if (!label) throw new Error("Each evidence item needs a label");
+      if (typeof item?.dataUrl === "string") return parseUpload(item.dataUrl, label);
+      const url = text(item?.url, 500);
+      if (!/^https:\/\//i.test(url)) throw new Error("Provide a valid HTTPS evidence link or PDF/image upload");
+      return { label, url };
+    }) : [];
+  } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Evidence is invalid" }); return; }
+  if (!businessName || evidence.some((item: any) => !item)) { res.status(400).json({ error: "Provide a business name and valid evidence" }); return; }
   const collection = await mongoCollection<any>("sellerApplications"); const now = new Date();
   const doc = { sellerId: user._id, email: user.email, businessName, registrationNumber, evidence, status: "pending", submittedAt: now, updatedAt: now };
-  await collection.updateOne({ sellerId: user._id }, { $set: doc }, { upsert: true }); res.status(201).json({ application: { ...doc, id: user._id.toHexString() } });
+  await collection.updateOne({ sellerId: user._id }, { $set: doc }, { upsert: true }); res.status(201).json({ application: { ...doc, evidence: evidence.map((item: any) => item.data ? publicUpload(item) : item), id: user._id.toHexString() } });
 }));
 router.get("/seller-applications/mine", requireMarketplaceIdentity, requireMarketplaceRole("seller", "admin"), asyncRoute(async (req, res) => {
   const user = me(req); const filter = user.role === "admin" ? {} : { sellerId: user._id };
-  const rows = await (await mongoCollection<any>("sellerApplications")).find(filter).sort({ submittedAt: -1 }).limit(200).toArray(); res.json({ applications: rows.map(({ _id, ...row }) => ({ ...row, id: row.sellerId?.toHexString?.() })) });
+  const rows = await (await mongoCollection<any>("sellerApplications")).find(filter).sort({ submittedAt: -1 }).limit(200).toArray(); res.json({ applications: rows.map(({ _id, ...row }) => ({ ...row, evidence: (row.evidence || []).map((item: any) => item.data ? publicUpload(item) : item), id: row.sellerId?.toHexString?.() })) });
+}));
+router.get("/admin/seller-applications/:sellerId/evidence/:evidenceId", requireMarketplaceIdentity, requireMarketplaceRole("admin"), asyncRoute(async (req, res) => {
+  if (!ObjectId.isValid(req.params.sellerId)) { res.status(400).json({ error: "Seller ID is invalid" }); return; }
+  const application = await (await mongoCollection<any>("sellerApplications")).findOne({ sellerId: new ObjectId(req.params.sellerId) });
+  const upload = application?.evidence?.find((item: any) => item.id === req.params.evidenceId && typeof item.data === "string");
+  if (!upload) { res.status(404).json({ error: "Evidence file not found" }); return; }
+  res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Type": upload.mimeType, "Content-Disposition": `inline; filename="${upload.filename}"` });
+  res.send(Buffer.from(upload.data, "base64"));
 }));
 router.patch("/admin/seller-applications/:sellerId", requireMarketplaceIdentity, requireMarketplaceRole("admin"), asyncRoute(async (req, res) => {
   if (!ObjectId.isValid(req.params.sellerId) || !["approved", "rejected"].includes(req.body?.decision)) { res.status(400).json({ error: "Application decision or seller ID is invalid" }); return; }
@@ -49,15 +68,25 @@ router.patch("/admin/commission", requireMarketplaceIdentity, requireMarketplace
   await (await mongoCollection<any>("settings")).updateOne({ key: "commission" }, { $set: { value, updatedAt: new Date(), updatedBy: me(req)._id } }, { upsert: true }); res.json({ commissionPercent: value });
 }));
 
-router.patch("/orders/:id/fulfillment", requireMarketplaceIdentity, requireMarketplaceRole("seller", "admin"), asyncRoute(async (req, res) => {
-  const user = me(req); const status = req.body?.status;
-  if (!ObjectId.isValid(req.params.id) || !["Processing", "Completed", "Cancelled"].includes(status)) { res.status(400).json({ error: "Order ID or fulfillment status is invalid" }); return; }
-  const orders = await mongoCollection<any>("orders"); const order = await orders.findOne({ _id: new ObjectId(req.params.id) }); if (!order) { res.status(404).json({ error: "Order not found" }); return; }
-  const ownsLine = orderHasSeller(order.items, user._id, user.email);
-  if (user.role !== "admin" && !ownsLine) { res.status(403).json({ error: "This order has no items belonging to you" }); return; }
-  if (!isFulfillmentTransitionAllowed(order.status, status)) { res.status(409).json({ error: "Fulfillment status transition is not allowed" }); return; }
-  await orders.updateOne({ _id: order._id, status: order.status }, { $set: { status, updatedAt: new Date(), fulfillmentUpdatedBy: user._id } }); res.json({ success: true, status });
+router.patch("/orders/:id/items/:itemId/fulfillment", requireMarketplaceIdentity, requireMarketplaceRole("seller", "admin"), asyncRoute(async (req, res) => {
+  const user=me(req); if(!ObjectId.isValid(req.params.id)||!req.params.itemId||req.params.itemId.length>100||!["Processing","Completed","Cancelled"].includes(req.body?.status)){res.status(400).json({error:"Order, item, or fulfillment status is invalid"});return;}
+  const orders=await mongoCollection<any>("orders");const order=await orders.findOne({_id:new ObjectId(req.params.id)});if(!order){res.status(404).json({error:"Order not found"});return;}
+  const line=order.items.find((item:any)=>item.itemId===req.params.itemId);if(!line){res.status(404).json({error:"Order item not found"});return;}
+  if(user.role!=="admin"&&!line.sellerId?.equals?.(user._id)&&line.sellerEmail?.toLowerCase()!==user.email.toLowerCase()){res.status(403).json({error:"This order item does not belong to you"});return;}
+  if(!isFulfillmentTransitionAllowed(line.status||order.status,req.body.status)){res.status(409).json({error:"Fulfillment status transition is not allowed"});return;}
+  await orders.updateOne({_id:order._id,"items.itemId":req.params.itemId},{$set:{"items.$.status":req.body.status,updatedAt:new Date(),fulfillmentUpdatedBy:user._id}});
+  const updated=await orders.findOne({_id:order._id});const states=updated.items.map((i:any)=>i.status||updated.status);const aggregate=states.every((v:string)=>v==="Completed")?"Completed":states.every((v:string)=>v==="Cancelled")?"Cancelled":states.some((v:string)=>v==="Processing"||v==="Completed")?"Processing":states.every((v:string)=>v==="Pending Payment")?"Pending Payment":"Paid";
+  await orders.updateOne({_id:order._id},{$set:{status:aggregate,updatedAt:new Date()}});res.json({success:true,itemId:req.params.itemId,status:req.body.status,orderStatus:aggregate});
 }));
+router.patch("/orders/:id/fulfillment", requireMarketplaceIdentity, requireMarketplaceRole("seller","admin"), asyncRoute(async (req,res)=>{
+  const user=me(req);const status=req.body?.status;if(!ObjectId.isValid(req.params.id)||!["Processing","Completed","Cancelled"].includes(status)){res.status(400).json({error:"Order ID or fulfillment status is invalid"});return;}
+  const orders=await mongoCollection<any>("orders");const order=await orders.findOne({_id:new ObjectId(req.params.id)});if(!order){res.status(404).json({error:"Order not found"});return;}
+  const owned=order.items.map((item:any,index:number)=>({item,index})).filter(({item}:any)=>user.role==="admin"||item.sellerId?.equals?.(user._id)||item.sellerEmail?.toLowerCase()===user.email.toLowerCase());if(!owned.length){res.status(403).json({error:"This order has no items belonging to you"});return;}
+  if(owned.some(({item}:any)=>!isFulfillmentTransitionAllowed(item.status||order.status,status))){res.status(409).json({error:"Fulfillment status transition is not allowed for one or more items"});return;}
+  const set:Record<string,unknown>={updatedAt:new Date(),fulfillmentUpdatedBy:user._id};owned.forEach(({index}:any)=>set[`items.${index}.status`]=status);await orders.updateOne({_id:order._id},{$set:set});
+  const updated=await orders.findOne({_id:order._id});const states=updated.items.map((i:any)=>i.status||updated.status);const aggregate=states.every((v:string)=>v==="Completed")?"Completed":states.every((v:string)=>v==="Cancelled")?"Cancelled":states.some((v:string)=>v==="Processing"||v==="Completed")?"Processing":states.every((v:string)=>v==="Pending Payment")?"Pending Payment":"Paid";await orders.updateOne({_id:order._id},{$set:{status:aggregate}});res.json({success:true,status:aggregate});
+}));
+router.get("/seller-settlements", requireMarketplaceIdentity, requireMarketplaceRole("seller","admin"), asyncRoute(async(req,res)=>{const user=me(req);const filter=user.role==="admin"?{}:{sellerId:user._id};const rows=await(await mongoCollection<any>("sellerSettlements")).find(filter).sort({createdAt:-1}).limit(500).toArray();res.json({settlements:rows.map(({_id,...row})=>row),accountingOnly:true,includesGatewayFees:false,payoutExecuted:false});}));
 
 router.get("/saved-parts", requireMarketplaceIdentity, asyncRoute(async (req, res) => {
   const user = me(req); const rows = await (await mongoCollection<any>("savedParts")).find({ userId: user._id }).sort({ createdAt: -1 }).limit(300).toArray(); res.json({ savedParts: rows.map(({ _id, ...r }) => r) });

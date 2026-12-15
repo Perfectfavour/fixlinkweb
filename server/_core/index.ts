@@ -13,16 +13,17 @@ import { marketplaceAdminRouter } from "../marketplace/admin";
 import { getMongoDatabase } from "../marketplace/mongo";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
+import { configuredCorsOrigins, isCorsOriginAllowed } from "./corsPolicy";
 
 async function startServer() {
   const app = express();
   const server = createServer(app);
   app.set("trust proxy", 1);
-  const allowedOrigins = new Set((process.env.CORS_ORIGIN || "").split(",").map((value) => value.trim()).filter(Boolean));
+  const allowedOrigins = configuredCorsOrigins(process.env.CORS_ORIGIN);
   app.use((req, res, next) => {
     const origin = req.get("Origin");
-    const sameOrigin = origin && origin === `${req.protocol}://${req.get("host")}`;
-    const allowed = Boolean(origin && (allowedOrigins.has(origin) || sameOrigin));
+    const sameOrigin = `${req.protocol}://${req.get("host")}`;
+    const allowed = isCorsOriginAllowed(origin || undefined, allowedOrigins, sameOrigin);
     if (origin && !allowed) { res.status(403).json({ error: "Origin is not allowed" }); return; }
     if (origin && allowed) {
       res.setHeader("Access-Control-Allow-Origin", origin);
@@ -45,12 +46,12 @@ async function startServer() {
   });
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({
-    limit: "50mb",
+    limit: "15mb",
     verify: (req, _res, buffer) => {
       (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
     },
   }));
-  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  app.use(express.urlencoded({ limit: "15mb", extended: true }));
   app.use("/api/marketplace", (req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     if (req.method === "GET" && ["/products", "/mechanics", "/recommendations/mechanics", "/recommendations/products"].includes(req.path)) {

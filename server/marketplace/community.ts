@@ -14,9 +14,15 @@ const id = () => randomUUID().replaceAll("-", "").slice(0, 20).toUpperCase();
 const ownEmail = (email: string) => email.toLowerCase();
 
 router.get("/mechanics", asyncRoute(async (_req, res) => {
-  const rows = await (await mongoCollection<Provider>("mechanics")).find({ status: "active" }).sort({ rating: -1, reviewCount: -1 }).limit(200).toArray();
+  const rows = await (await mongoCollection<Provider>("mechanics")).find({ status: "active", availability: { $ne: "Unavailable" } }).sort({ rating: -1, reviewCount: -1 }).limit(200).toArray();
   res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
   res.json({ mechanics: rows.map(({ _id, accountId: _accountId, accountEmail: _email, status: _status, ...provider }) => ({ ...provider, id: provider.id || _id?.toHexString() })) });
+}));
+
+router.get("/service-listings/mine", requireMarketplaceIdentity, requireMarketplaceRole("mechanic", "admin"), asyncRoute(async (req, res) => {
+  const user = identity(req); const profile = await (await mongoCollection<Provider>("mechanics")).findOne(user.role === "admin" ? { id: String(req.query.id || "") } : { accountId: user._id });
+  if (!profile) { res.status(404).json({ error: "Service profile not found" }); return; }
+  const { _id, accountId: _accountId, accountEmail: _email, ...mechanic } = profile; res.json({ mechanic });
 }));
 
 router.post("/service-listings", requireMarketplaceIdentity, requireMarketplaceRole("mechanic"), asyncRoute(async (req, res) => {
@@ -32,20 +38,26 @@ router.post("/service-listings", requireMarketplaceIdentity, requireMarketplaceR
 
 router.patch("/service-listings/:id", requireMarketplaceIdentity, requireMarketplaceRole("mechanic", "admin"), asyncRoute(async (req, res) => {
   const user = identity(req); const collection = await mongoCollection<Provider>("mechanics");
-  const allowed = { status: ["active", "archived"], availability: ["Taking bookings", "Available this week", "Unavailable"] } as const;
-  const patch: Record<string, unknown> = { updatedAt: new Date() };
-  if (typeof req.body?.status === "string" && (allowed.status as readonly string[]).includes(req.body.status)) patch.status = req.body.status;
-  if (typeof req.body?.availability === "string" && (allowed.availability as readonly string[]).includes(req.body.availability)) patch.availability = req.body.availability;
-  const result = await collection.updateOne({ id: req.params.id, ...(user.role === "admin" ? {} : { accountEmail: ownEmail(user.email) }) }, { $set: patch });
-  if (!result.matchedCount) { res.status(404).json({ error: "Service listing not found" }); return; }
-  res.json({ success: true });
+  const query = { id: req.params.id, ...(user.role === "admin" ? {} : { accountId: user._id }) }; const current = await collection.findOne(query);
+  if (!current) { res.status(404).json({ error: "Service listing not found" }); return; }
+  const body = req.body ?? {}; const patch: Record<string, unknown> = { updatedAt: new Date() };
+  if (body.name !== undefined) { if (typeof body.name !== "string" || body.name.trim().length < 2 || body.name.length > 120) { res.status(400).json({ error: "Name is invalid" }); return; } patch.name = body.name.trim(); }
+  if (body.business !== undefined) { if (typeof body.business !== "string" || !body.business.trim() || body.business.length > 160) { res.status(400).json({ error: "Business is invalid" }); return; } patch.business = body.business.trim(); }
+  if (body.location !== undefined) { if (typeof body.location !== "string" || !body.location.trim() || body.location.length > 160) { res.status(400).json({ error: "Location is invalid" }); return; } patch.location = body.location.trim(); }
+  if (body.yearsExperience !== undefined) { const v=Number(body.yearsExperience); if (!Number.isInteger(v)||v<0||v>60) { res.status(400).json({error:"yearsExperience must be 0–60"}); return; } patch.yearsExperience=v; }
+  for (const key of ["categories", "specialties"] as const) if (body[key] !== undefined) { if (!Array.isArray(body[key]) || body[key].length > 30 || body[key].some((v: unknown) => typeof v !== "string" || !v.trim() || v.length > 120)) { res.status(400).json({error:`${key} is invalid`}); return; } patch[key]=body[key].map((v:string)=>v.trim()); }
+  if (body.services !== undefined) { if (!Array.isArray(body.services)||body.services.length<1||body.services.length>30||body.services.some((v:any)=>!v||typeof v.name!=="string"||!v.name.trim()||v.name.length>120||typeof v.category!=="string"||!v.category.trim()||!Number.isFinite(Number(v.fromPrice))||Number(v.fromPrice)<0||typeof v.duration!=="string"||v.duration.length>80)) { res.status(400).json({error:"services are invalid"}); return; } patch.services=body.services.map((v:any)=>({name:v.name.trim(),category:v.category.trim(),fromPrice:Number(v.fromPrice),duration:v.duration})); }
+  if (body.availability !== undefined) { if (!["Taking bookings","Available this week","Unavailable"].includes(body.availability)) { res.status(400).json({error:"Availability is invalid"}); return; } patch.availability=body.availability; }
+  if (body.status !== undefined) { if (!(user.role === "admin" ? ["active","pending","archived"] : ["active","archived"]).includes(body.status)) { res.status(400).json({error:"Status is invalid"}); return; } patch.status=body.status; }
+  if (user.role !== "admin" && (body.name !== undefined || body.location !== undefined)) await (await mongoCollection<any>("accounts")).updateOne({_id:user._id},{$set:{...(body.name !== undefined ? {name:patch.name} : {}),...(body.location !== undefined ? {location:patch.location} : {}),updatedAt:new Date()}});
+  await collection.updateOne(query, {$set:patch}); const updated=await collection.findOne(query); if(updated){const {_id,accountId:_a,accountEmail:_e,...mechanic}=updated;res.json({mechanic});} else res.json({success:true});
 }));
 
 router.get("/recommendations/mechanics", asyncRoute(async (req, res) => {
   const categories = String(req.query.categories || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean).slice(0, 20);
   let matched: Provider[] = [];
   if (categories.length) {
-    matched = await (await mongoCollection<Provider>("mechanics")).find({ status: "active", categories: { $in: categories.map((v) => new RegExp(`^${v.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}$`, "i")) } }).limit(100).toArray();
+    matched = await (await mongoCollection<Provider>("mechanics")).find({ status: "active", availability: { $ne: "Unavailable" }, categories: { $in: categories.map((v) => new RegExp(`^${v.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}$`, "i")) } }).limit(100).toArray();
   }
   matched.sort((a, b) => b.rating - a.rating || b.reviewCount - a.reviewCount);
   res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");

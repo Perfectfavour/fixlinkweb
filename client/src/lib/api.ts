@@ -29,4 +29,10 @@ export const marketplaceApi = {
   post: <T>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  download: async (path: string) => {
+    const headers = new Headers(); headers.set("X-FixLink-Request", "1");
+    const response = await fetch(`${API_BASE}${path}`, { headers, credentials: "include", cache: "no-store" });
+    if (!response.ok) { const body = await response.json().catch(() => ({})) as { error?: string }; throw new ApiError(body.error || `Request failed (${response.status})`, response.status); }
+    return URL.createObjectURL(await response.blob());
+  },
 };
