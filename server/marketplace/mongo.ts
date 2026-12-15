@@ -17,10 +17,11 @@ export async function getMongoDatabase(): Promise<Db> {
       maxPoolSize: 20,
     });
     await nextClient.connect();
+    // Never inherit the database path embedded in a shared URI during development.
+    // Development data is isolated by database name unless explicitly overridden.
     const configuredDatabase = process.env.MONGODB_DATABASE?.trim();
-    const nextDatabase = configuredDatabase
-      ? nextClient.db(configuredDatabase)
-      : nextClient.db();
+    const databaseName = configuredDatabase || (process.env.NODE_ENV === "development" ? "fixlink_development" : "");
+    const nextDatabase = databaseName ? nextClient.db(databaseName) : nextClient.db();
 
     await Promise.all([
       nextDatabase.collection("accounts").createIndex({ email: 1 }, { unique: true }),
@@ -28,9 +29,20 @@ export async function getMongoDatabase(): Promise<Db> {
       nextDatabase.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       nextDatabase.collection("products").createIndex({ category: 1, status: 1 }),
       nextDatabase.collection("products").createIndex({ sellerId: 1, createdAt: -1 }),
+      nextDatabase.collection("products").createIndex({ category: 1, vehicle: 1, stock: 1, status: 1 }),
+      nextDatabase.collection("mechanics").createIndex({ categories: 1, location: 1, status: 1 }),
+      nextDatabase.collection("serviceListings").createIndex({ mechanicId: 1, category: 1, status: 1 }),
       nextDatabase.collection("orders").createIndex({ buyerId: 1, createdAt: -1 }),
+      nextDatabase.collection("orders").createIndex({ reference: 1 }, { unique: true }),
       nextDatabase.collection("serviceRequests").createIndex({ customerId: 1, createdAt: -1 }),
       nextDatabase.collection("serviceRequests").createIndex({ mechanicId: 1, createdAt: -1 }),
+      nextDatabase.collection("partRequests").createIndex({ customerId: 1, createdAt: -1 }),
+      nextDatabase.collection("partRequests").createIndex({ status: 1, createdAt: -1 }),
+      nextDatabase.collection("conversations").createIndex({ participantEmails: 1, updatedAt: -1 }),
+      nextDatabase.collection("messages").createIndex({ conversationId: 1, createdAt: 1 }),
+      nextDatabase.collection("quotes").createIndex({ partRequestId: 1, sellerId: 1 }),
+      nextDatabase.collection("reviews").createIndex({ targetId: 1, createdAt: -1 }),
+      nextDatabase.collection("reviews").createIndex({ authorId: 1, eligibilityId: 1 }, { unique: true, sparse: true }),
     ]);
 
     client = nextClient;

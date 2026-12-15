@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { ObjectId } from "mongodb";
-import { MECHANICS } from "../../client/src/lib/mechanics";
-import { SEED_PRODUCTS, type Product } from "../../client/src/lib/demo-marketplace";
+import type { Product } from "../../client/src/lib/demo-marketplace";
 import { getMarketplaceIdentity, requireMarketplaceIdentity, requireMarketplaceRole } from "./auth";
 import { mongoCollection } from "./mongo";
 
@@ -69,31 +68,18 @@ const asyncRoute = (work: (req: Request, res: Response) => Promise<void>) =>
   (req: Request, res: Response, next: NextFunction) => { void work(req, res).catch(next); };
 const newId = (prefix: string) => `${prefix}-${randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase()}`;
 
-async function ensureSeedProducts(): Promise<void> {
-  const products = await mongoCollection<ProductDocument>("products");
-  if (await products.estimatedDocumentCount() > 0) return;
-  const now = new Date();
-  try {
-    await products.insertMany(SEED_PRODUCTS.map((product) => ({
-      ...product,
-      sellerEmail: null,
-      sellerId: null,
-      status: "active" as const,
-      createdAt: now,
-      updatedAt: now,
-    })), { ordered: false });
-  } catch (error) {
-    // Another instance may seed the same empty collection at the same time.
-    const bulkFailure = error as { code?: number; writeErrors?: unknown };
-    if (bulkFailure.code !== 11000 && !Array.isArray(bulkFailure.writeErrors)) throw error;
-  }
-}
-
 router.get("/products", asyncRoute(async (_req, res) => {
-  await ensureSeedProducts();
   const products = await mongoCollection<ProductDocument>("products");
   const rows = await products.find({ status: "active", stock: { $gt: 0 } }).sort({ createdAt: -1 }).toArray();
+  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
   res.json({ products: rows.map(({ _id, status: _status, createdAt: _createdAt, updatedAt: _updatedAt, sellerEmail: _sellerEmail, sellerId: _sellerId, ...product }) => product) });
+}));
+
+router.get("/products/mine", requireMarketplaceIdentity, requireMarketplaceRole("seller", "admin"), asyncRoute(async (req, res) => {
+  const user = asIdentity(req);
+  const filter = user.role === "admin" ? {} : { sellerId: user._id };
+  const rows = await (await mongoCollection<ProductDocument>("products")).find(filter).sort({ createdAt: -1 }).limit(200).toArray();
+  res.json({ products: rows.map(({ _id: _id, sellerEmail: _email, sellerId: _sellerId, status: _status, createdAt: _created, updatedAt: _updated, ...product }) => ({ ...product, status: _status })) });
 }));
 
 router.post("/products", requireMarketplaceIdentity, requireMarketplaceRole("seller"), asyncRoute(async (req, res) => {
@@ -135,6 +121,15 @@ router.post("/products", requireMarketplaceIdentity, requireMarketplaceRole("sel
   res.status(201).json({ product: publicProduct });
 }));
 
+router.patch("/products/:id", requireMarketplaceIdentity, requireMarketplaceRole("seller", "admin"), asyncRoute(async (req, res) => {
+  const user = asIdentity(req); const updates: Record<string, unknown> = { updatedAt: new Date() };
+  if (req.body?.stock !== undefined) { const stock = Number(req.body.stock); if (!Number.isInteger(stock) || stock < 0 || stock > 1_000_000) { res.status(400).json({ error: "Stock must be a non-negative whole number" }); return; } updates.stock = stock; }
+  if (req.body?.status !== undefined) { if (!["active", "archived"].includes(req.body.status)) { res.status(400).json({ error: "Listing status is invalid" }); return; } updates.status = req.body.status; }
+  if (req.body?.price !== undefined) { const price = Number(req.body.price); if (!Number.isFinite(price) || price < 1 || price > 100_000_000) { res.status(400).json({ error: "Price is invalid" }); return; } updates.price = price; }
+  const result = await (await mongoCollection<ProductDocument>("products")).updateOne({ id: req.params.id, ...(user.role === "admin" ? {} : { sellerId: user._id }) }, { $set: updates });
+  if (!result.matchedCount) { res.status(404).json({ error: "Listing not found" }); return; } res.json({ success: true });
+}));
+
 router.post("/orders", requireMarketplaceIdentity, requireMarketplaceRole("buyer", "mechanic"), asyncRoute(async (req, res) => {
   const user = asIdentity(req);
   const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
@@ -142,7 +137,6 @@ router.post("/orders", requireMarketplaceIdentity, requireMarketplaceRole("buyer
     res.status(400).json({ error: "Add between one and 30 items to your order" });
     return;
   }
-  await ensureSeedProducts();
   const products = await mongoCollection<ProductDocument>("products");
   const lines: OrderLine[] = [];
   for (const raw of rawItems) {
@@ -193,13 +187,13 @@ router.post("/bookings", requireMarketplaceIdentity, requireMarketplaceRole("buy
   const user = asIdentity(req);
   const body = req.body ?? {};
   const mechanicId = typeof body.mechanicId === "string" ? body.mechanicId : "";
-  const mechanic = MECHANICS.find((entry) => entry.id === mechanicId);
+  const mechanic = await (await mongoCollection<any>("mechanics")).findOne({ id: mechanicId, status: "active" });
   if (!mechanic) {
     res.status(404).json({ error: "Mechanic not found" });
     return;
   }
   const serviceName = typeof body.serviceName === "string" ? body.serviceName.trim() : "";
-  const service = mechanic.services.find((entry) => entry.name === serviceName);
+  const service = (mechanic.services as Array<{ name: string }>).find((entry) => entry.name === serviceName);
   if (!service || serviceName.length > 120) {
     res.status(400).json({ error: "Choose a listed service" });
     return;

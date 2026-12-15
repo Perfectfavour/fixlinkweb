@@ -1,14 +1,14 @@
 # FixLink AutoTech
 
-FixLink AutoTech is an Abuja-focused parts-and-services marketplace for car owners, mechanics, spare-parts sellers, and administrators. The React/Vite client uses the Express API for account sessions, listings, orders, service bookings, and Paystack checkout.
+FixLink AutoTech is an Abuja-focused parts-and-services marketplace for car owners, mechanics, spare-parts sellers, and administrators. The React/Vite client uses the Express API for account sessions, parts and mechanic listings, orders, service bookings, part requests, quotations, conversations/messages, reviews, recommendations, and Paystack checkout.
 
 **Existing live site:** [fixlinkweb.vercel.app](https://fixlinkweb.vercel.app/). The backend-enabled source is being prepared separately; this branch does not update the production Vercel deployment.
 
 ## Local development
 
 1. Install dependencies: `pnpm install`.
-2. Set `MONGODB_URI` in a local, untracked `.env` file. Set `MONGODB_DATABASE` if the URI does not select the intended database.
-3. Set the payment variables below to Paystack test credentials before testing checkout. Never commit `.env` files.
+2. Set a **development-only** `MONGODB_URI` in a local, untracked `.env` file. In development, the app defaults to the isolated `fixlink_development` database unless `MONGODB_DATABASE` is explicitly set.
+3. Seed synthetic development marketplace records with `pnpm db:seed:dev`; this command refuses non-development environments and only writes to a database name containing `dev`/`development`. It creates `@fixlink.test` peer accounts with random inaccessible password hashes—not login credentials. Set Paystack test credentials before testing checkout. Never commit `.env` files.
 4. Start with `pnpm dev` (default port 3000). Run `pnpm check`, `pnpm test`, and `pnpm build` for validation.
 
 To create an administrator, run `pnpm admin:create` with `FIXLINK_ALLOW_ADMIN_BOOTSTRAP=true`, `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` set through a secure environment. The password must be at least 10 characters. The utility refuses to overwrite an existing account and never prints the password.
@@ -16,11 +16,14 @@ To create an administrator, run `pnpm admin:create` with `FIXLINK_ALLOW_ADMIN_BO
 ## Marketplace API
 
 - Authentication: `POST /api/marketplace/auth/register`, `POST /login`, `GET /me`, and `POST /logout`. Passwords use salted scrypt hashes; opaque session tokens are stored as hashes in MongoDB and issued only in an HTTP-only cookie. Seller registrations are pending review; public registration cannot create administrators.
-- Catalog/orders/bookings/part requests: `/api/marketplace`. Reads of listings are public; writes and private records require an authenticated session and role checks.
+- Catalog/orders/bookings/part requests: `/api/marketplace`; seller inventory uses `/products/mine` and `/products/:id`. Reads of public listings are cacheable briefly; private reads and writes require an authenticated session and role checks.
+- Mechanics/services: `GET /mechanics`, `POST /service-listings`, `PATCH /service-listings/:id`; booking records use `/bookings`.
+- Recommendations: `GET /recommendations/mechanics?categories=...` and `GET /recommendations/products?category=...&vehicle=...`, matched from active MongoDB listings.
+- Quotes: `/quotes` and `/part-requests/:id/quotes`; chat: `/conversations` and `/conversations/:id/messages`; reviews: `/reviews` (reviews require a completed eligible transaction/service).
 - Payments: `POST /api/marketplace/payments/initialize` creates a Paystack checkout for an owned, pending order; `GET /api/marketplace/payments/verify/:reference` verifies status, reference, NGN currency, and exact amount server-side; `POST /api/marketplace/payments/webhook` verifies the raw-body signature and processes successful events idempotently.
 - Readiness: `GET /api/health/ready` pings MongoDB and returns only a generic status.
 
-MongoDB creates indexes lazily on first database use. Sample product listings are inserted on first catalog access if the products collection is empty; no sample users or shared production credentials are seeded.
+MongoDB indexes are created lazily. Development mock products and mechanic/service profiles are seeded only by the explicit `pnpm db:seed:dev` command. Production has no automatic mock-data seeding. Public catalog and recommendation reads use short `Cache-Control: public, max-age=60, stale-while-revalidate=120`; personalized and write endpoints are `no-store`.
 
 ## Environment variables
 
@@ -54,4 +57,4 @@ No Vercel or Render deployment has been performed. A live Paystack transaction h
 
 ## Current limits
 
-Some dashboard modules (for example messaging, quotations, seller review/application evidence, and parts of inventory fulfillment) remain browser-local UI state and are not yet durable backend workflows. Do not treat those screens as persisted production records until connected to server APIs. Backend and frontend code are ready for build/test but still require deployment-specific configuration and end-to-end verification.
+Guest cart state intentionally remains browser-local. Some areas are still not fully server-backed, including seller-application evidence and administrator review, profile/preferences, commission settings, certain order fulfilment transitions, notification/reporting surfaces, and some overview metrics. Product review submission is not yet wired because the current buyer order UI does not preserve product-level eligibility identifiers. These limitations still require implementation and end-to-end verification before describing every dashboard as fully production-connected.

@@ -8,6 +8,7 @@ import { appRouter } from "../routers";
 import { marketplaceAuthRouter } from "../marketplace/auth";
 import { marketplacePaymentRouter } from "../marketplace/payments";
 import { marketplaceRouter } from "../marketplace/routes";
+import { marketplaceCommunityRouter } from "../marketplace/community";
 import { getMongoDatabase } from "../marketplace/mongo";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
@@ -49,6 +50,13 @@ async function startServer() {
     },
   }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  app.use("/api/marketplace", (req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "GET" && ["/products", "/mechanics", "/recommendations/mechanics", "/recommendations/products"].includes(req.path)) {
+      res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
+    }
+    next();
+  });
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
   app.get("/api/health/ready", async (_req, res) => {
     try {
@@ -61,6 +69,7 @@ async function startServer() {
   app.use("/api/marketplace/auth", marketplaceAuthRouter);
   app.use("/api/marketplace/payments", marketplacePaymentRouter);
   app.use("/api/marketplace", marketplaceRouter);
+  app.use("/api/marketplace", marketplaceCommunityRouter);
   app.get("/api/platform/config.js", (_req, res) => {
     res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
   });
