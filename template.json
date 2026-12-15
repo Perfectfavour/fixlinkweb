@@ -1,0 +1,19 @@
+{
+  "id": "fixlink-frontend",
+  "name": "FixLink Frontend",
+  "description": "Frontend-only marketplace demo built with React and Vite",
+  "capabilities": [
+    "frontend"
+  ],
+  "files": [
+    "package.json",
+    "client/index.html",
+    "client/src/App.tsx",
+    "client/src/pages/Home.tsx",
+    "client/src/lib/demo-marketplace.ts"
+  ],
+  "source": {
+    "repository": "fixlink",
+    "path": "."
+  }
+}
