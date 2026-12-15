@@ -110,7 +110,7 @@ router.post("/products", requireMarketplaceIdentity, requireMarketplaceRole("sel
     sellerEmail: user.email,
     sellerId: user._id,
     location: typeof body.location === "string" ? body.location.slice(0, 160) : "Abuja, Nigeria",
-    image: typeof body.image === "string" ? body.image.slice(0, 500) : "/manus-storage/public/async-images/QoWIZ3tLTg1lN4i6Ja1wy6/image-4.webp",
+    image: typeof body.image === "string" ? body.image.slice(0, 500) : "/images/auto-part-placeholder.jpg",
     verified: false,
     delivery: Boolean(body.delivery),
     rating: 0,
