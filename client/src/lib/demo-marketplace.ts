@@ -1,8 +1,8 @@
-export type Role = "buyer" | "seller" | "admin";
+export type Role = "buyer" | "mechanic" | "seller" | "admin";
 export type Condition = "Brand New" | "Fairly Used";
 export type OrderStatus =
   | "Pending Payment"
-  | "Paid · Sandbox"
+  | "Paid"
   | "Processing"
   | "Ready for Pickup"
   | "Shipped"
@@ -59,6 +59,7 @@ export type Order = {
   placedAt: string;
   seller: string;
   method: "Pickup" | "Seller delivery";
+  buyerEmail?: string;
 };
 
 export type Message = {

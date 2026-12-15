@@ -18,6 +18,7 @@ function Router() {
     <Switch>
       <Route path={"/"} component={Home} />
       <Route path={"/parts"} component={Home} />
+      <Route path={"/mechanics"} component={Home} />
       <Route path={"/cart"} component={Home} />
       <Route path={"/dashboard"} component={Home} />
       <Route path={"/seller"} component={Home} />

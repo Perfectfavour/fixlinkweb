@@ -1,11 +1,17 @@
 # FixLink AutoTech — Architecture & Design
 
 ## Product architecture
-FixLink is a React 19 + TypeScript app served by the initialized Express server, with tRPC and Drizzle/MySQL available for durable domain data The current approved scope is a frontend-only interactive demo: it does not use the available Express/tRPC/Drizzle/MySQL or identity infrastructure for marketplace features. Product seed data and demo-workspace mutations are stored in localStorage; they are intentionally not authoritative records. The frontend uses four sample email/password records stored in the client bundle, and browser-local session state to select a buyer, seller or admin account view. This is UI simulation, not authentication or access control. Guests can browse and add products; checkout requires local sign-in or registration. Real registration/authentication, server-enforced roles and durable marketplace records are deferred until separately approved.
 
-No Paystack credentials are configured. Checkout is explicitly a local sandbox walkthrough, not a real financial transaction. Production payment requires a Nigerian provider, server-side payment initialization/verification or webhook, durable payment/order references, idempotency, and commission/payout accounting before orders can be marked paid.
+FixLink is a React 19 + TypeScript/Vite application and Express API. Authentication, products, orders, service bookings, and part requests use MongoDB through the official Node driver. Account passwords are stored as salted scrypt hashes; login creates an opaque random token whose hash is stored in MongoDB and whose value is sent only in an HTTP-only `SameSite=None; Secure` cookie. Browser write requests use an origin allowlist plus a custom request-verification header. Guest cart remains local so it survives registration/login.
+
+Paystack is integrated server-side: the API initializes checkout against a server-created pending order, verifies transaction reference/status/amount/currency before marking payment paid, and accepts signed webhooks with raw-body HMAC verification and idempotent status transitions. `PAYSTACK_SECRET_KEY`, optional `PAYSTACK_WEBHOOK_SECRET`, and HTTPS `PAYSTACK_CALLBACK_URL` are server-only runtime configuration. The integration is not considered live-tested until provider credentials are configured and an end-to-end transaction succeeds.
+
+Deployment is intended to use Vercel for the Vite SPA and Render for the Express API, with MongoDB Atlas (or another MongoDB deployment) for durable storage. Vercel uses `VITE_API_BASE_URL`; Render uses exact-origin credentialed CORS and `/api/health/ready`. Cross-site cookies may be restricted by browser privacy settings; same-site custom domains or a same-origin proxy are preferable. Neither provider deployment has been performed.
+
+Some operational dashboard features—including messaging, quotations, seller review evidence, and parts of inventory/fulfillment—remain browser-local and must not be represented as durable production operations until their APIs are completed. No sample users or known shared production credentials are automatically seeded. Public registration cannot create administrators; the guarded `pnpm admin:create` command provisions an admin only when explicit environment confirmation and strong credentials are supplied.
 
 ## Design direction
+
 Three low-frequency style options considered: industrial editorial workshop (0.06); warm Nigerian market journal (0.04); racing telemetry minimalism (0.03). Chosen: **industrial editorial workshop**, while using the user-requested deep green, white, charcoal and light grey.
 
 **Design Movement:** Contemporary automotive editorial, where a trusted parts counter meets a modern industrial journal.
@@ -18,7 +24,7 @@ Three low-frequency style options considered: industrial editorial workshop (0.0
 
 **Signature Elements:** A slim lime locator line under active navigation; small vehicle-compatibility chips styled like workshop tags; green seller-verification stamps with a check.
 
-**Interaction Philosophy:** Search-first, low-friction, informative. Keep cart and filter state visible. Confirm irreversible-looking demo steps before advancing and show when an action is local-only.
+**Interaction Philosophy:** Search-first, low-friction, informative. Keep cart and filter state visible. Confirm meaningful actions before advancing and explain when an action depends on future backend or payment setup.
 
 **Animation:** Quick 160–220 ms fades and short 6 px lifts on cards; respect reduced motion. Avoid parallax, oversized loading animation and motion that hides operational status.
 
@@ -33,7 +39,9 @@ Three low-frequency style options considered: industrial editorial workshop (0.0
 **Signature Brand Color:** FixLink forest green `#153F35`.
 
 ## Structure and runtime
-Use the existing web-db-user project, not a new scaffold. Main public route is `/`; dashboards are stateful workspaces within the same React app for the demo. Do not add a second static server or framework. Sample state is versioned in localStorage and should survive reload. Add the route manifest before the first dev start. Preserve starter OAuth code and the existing database connection pool.
+
+Use the existing WebDev project, not a new scaffold. Main public route is `/`; `/parts` is the parts catalogue; `/mechanics` is the service-provider directory; account dashboards are stateful views within the same React app. Car owners and mechanics are separate account roles: mechanics also retain parts shopping while managing services and incoming requests. Keep the route manifest in sync. Preserve existing starter OAuth/tRPC code where used by the scaffold; the marketplace session system is separately backed by MongoDB. The frontend has a Vercel SPA rewrite in `vercel.json` and a Vite output directory of `dist/public`.
 
 ## Assets and responsive behavior
+
 Use the generated managed-storage hero and unbranded sample-part photography. Keep images under `public/` managed URLs and use cover crops only for the wide hero; product photos use contain-style framing. At narrow widths, nav condenses to a menu, filters move into a sheet, product cards remain readable, and dashboard side navigation collapses to a horizontally scrollable rail.

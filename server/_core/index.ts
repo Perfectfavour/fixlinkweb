@@ -5,16 +5,62 @@ import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
+import { marketplaceAuthRouter } from "../marketplace/auth";
+import { marketplacePaymentRouter } from "../marketplace/payments";
+import { marketplaceRouter } from "../marketplace/routes";
+import { getMongoDatabase } from "../marketplace/mongo";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 
 async function startServer() {
   const app = express();
   const server = createServer(app);
+  app.set("trust proxy", 1);
+  const allowedOrigins = new Set((process.env.CORS_ORIGIN || "").split(",").map((value) => value.trim()).filter(Boolean));
+  app.use((req, res, next) => {
+    const origin = req.get("Origin");
+    const sameOrigin = origin && origin === `${req.protocol}://${req.get("host")}`;
+    const allowed = Boolean(origin && (allowedOrigins.has(origin) || sameOrigin));
+    if (origin && !allowed) { res.status(403).json({ error: "Origin is not allowed" }); return; }
+    if (origin && allowed) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Vary", "Origin");
+    }
+    if (req.method === "OPTIONS") {
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-FixLink-Request");
+      res.sendStatus(204);
+      return;
+    }
+    const writes = ["POST", "PUT", "PATCH", "DELETE"].includes(req.method);
+    const isPaystackWebhook = req.path === "/api/marketplace/payments/webhook";
+    if (writes && !isPaystackWebhook && req.get("X-FixLink-Request") !== "1") {
+      res.status(403).json({ error: "Request verification failed" });
+      return;
+    }
+    next();
+  });
   // Configure body parser with larger size limit for file uploads
-  app.use(express.json({ limit: "50mb" }));
+  app.use(express.json({
+    limit: "50mb",
+    verify: (req, _res, buffer) => {
+      (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+    },
+  }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  app.get("/api/health/ready", async (_req, res) => {
+    try {
+      await (await getMongoDatabase()).command({ ping: 1 });
+      res.json({ status: "ready" });
+    } catch {
+      res.status(503).json({ status: "not_ready" });
+    }
+  });
+  app.use("/api/marketplace/auth", marketplaceAuthRouter);
+  app.use("/api/marketplace/payments", marketplacePaymentRouter);
+  app.use("/api/marketplace", marketplaceRouter);
   app.get("/api/platform/config.js", (_req, res) => {
     res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
   });
