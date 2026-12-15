@@ -2,7 +2,7 @@ export type Role = "buyer" | "mechanic" | "seller" | "admin";
 export type Condition = "Brand New" | "Fairly Used";
 export type OrderStatus =
   | "Pending Payment"
-  | "Paid · Sandbox"
+  | "Paid"
   | "Processing"
   | "Ready for Pickup"
   | "Shipped"
@@ -60,6 +60,9 @@ export type Order = {
   seller: string;
   method: "Pickup" | "Seller delivery";
   buyerEmail?: string;
+  productIds?: string[];
+  reference?: string;
+  items?: Array<{itemId:string;productId:string;name:string;quantity:number;unitPrice:number;status:string;grossNaira?:number;commissionNaira?:number;sellerNetNaira?:number}>;
 };
 
 export type Message = {
@@ -93,19 +96,6 @@ export type DemoState = {
 
 export const CATEGORIES = ["Engine & Filters", "Brakes", "Electrical", "Suspension", "Cooling", "Body & Lighting"];
 
-export const CATEGORY_PLACEHOLDER_IMAGES: Record<string, string> = {
-  "Engine & Filters": "/images/air-filter.jpg",
-  Brakes: "/images/brake-disc.jpg",
-  Electrical: "/images/car-battery.jpg",
-  Suspension: "/images/shock-absorbers.jpg",
-  Cooling: "/images/engine-cooling.jpg",
-  "Body & Lighting": "/images/auto-part-placeholder.jpg",
-};
-
-export function getCategoryPlaceholder(category: string) {
-  return CATEGORY_PLACEHOLDER_IMAGES[category] ?? "/images/auto-part-placeholder.jpg";
-}
-
 export const SEED_PRODUCTS: Product[] = [
   {
     id: "FL-1048",
@@ -118,7 +108,7 @@ export const SEED_PRODUCTS: Product[] = [
     stock: 6,
     seller: "Garki Auto Hub",
     location: "Garki II, Abuja",
-    image: "/images/brake-disc.jpg",
+    image: "/manus-storage/public/async-images/QoWIZ3tLTg1lN4i6Ja1wy6/image-2.webp",
     verified: true,
     delivery: true,
     rating: 4.9,
@@ -134,7 +124,7 @@ export const SEED_PRODUCTS: Product[] = [
     stock: 2,
     seller: "Wuse Motor Spares",
     location: "Wuse Zone 3, Abuja",
-    image: "/images/alternator.jpg",
+    image: "/manus-storage/public/async-images/QoWIZ3tLTg1lN4i6Ja1wy6/image-3.webp",
     verified: true,
     delivery: false,
     rating: 4.8,
@@ -150,7 +140,7 @@ export const SEED_PRODUCTS: Product[] = [
     stock: 18,
     seller: "Utako Parts Depot",
     location: "Utako Market, Abuja",
-    image: "/images/air-filter.jpg",
+    image: "/manus-storage/public/async-images/QoWIZ3tLTg1lN4i6Ja1wy6/image-4.webp",
     verified: true,
     delivery: true,
     rating: 5.0,
@@ -166,7 +156,7 @@ export const SEED_PRODUCTS: Product[] = [
     stock: 4,
     seller: "Capital Auto Parts",
     location: "Jabi, Abuja",
-    image: "/images/car-battery.jpg",
+    image: "/manus-storage/public/async-images/QoWIZ3tLTg1lN4i6Ja1wy6/image-5.webp",
     verified: true,
     delivery: true,
     rating: 4.7,
@@ -182,7 +172,7 @@ export const SEED_PRODUCTS: Product[] = [
     stock: 5,
     seller: "Wuse Motor Spares",
     location: "Wuse Zone 3, Abuja",
-    image: "/images/shock-absorbers.jpg",
+    image: "/manus-storage/public/async-images/QoWIZ3tLTg1lN4i6Ja1wy6/image-3.webp",
     verified: true,
     delivery: false,
     rating: 4.8,
@@ -198,7 +188,7 @@ export const SEED_PRODUCTS: Product[] = [
     stock: 3,
     seller: "Garki Auto Hub",
     location: "Garki II, Abuja",
-    image: "/images/engine-cooling.jpg",
+    image: "/manus-storage/public/async-images/QoWIZ3tLTg1lN4i6Ja1wy6/image-2.webp",
     verified: true,
     delivery: true,
     rating: 4.9,
@@ -243,13 +233,7 @@ export function loadDemoState(): DemoState {
     return {
       ...initialDemoState,
       ...parsed,
-      products: Array.isArray(parsed.products)
-        ? parsed.products.map((product) =>
-            typeof product.image !== "string" || !product.image.startsWith("/images/")
-              ? { ...product, image: getCategoryPlaceholder(product.category) }
-              : product,
-          )
-        : initialDemoState.products,
+      products: Array.isArray(parsed.products) ? parsed.products : initialDemoState.products,
       cart: parsed.cart && typeof parsed.cart === "object" ? parsed.cart : {},
       requests: Array.isArray(parsed.requests) ? parsed.requests : [],
       quotes: Array.isArray(parsed.quotes) ? parsed.quotes : initialDemoState.quotes,

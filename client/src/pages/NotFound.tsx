@@ -7,7 +7,7 @@ import { useLocation } from "wouter";
 // Hosting answers this path with HTTP 404 while still serving the app.
 const NOT_FOUND_PATH = "/404";
 
-// Render for unknown application routes.
+// Render for unknown routes and for items the server confirmed missing (e.g. `/page/:id`).
 // The redirect is irreversible: never render while loading, on other errors, or before auth resolves.
 export default function NotFound() {
   const [, setLocation] = useLocation();

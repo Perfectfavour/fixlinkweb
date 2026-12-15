@@ -1,11 +1,17 @@
 # FixLink AutoTech — Architecture & Design
 
 ## Product architecture
-FixLink is a React 19 + TypeScript frontend built with Vite. Its current scope is a complete-feeling marketplace interface backed by illustrative placeholder data. Parts, cart, account-session state, seller activity, service-provider profiles, and service requests are held in browser localStorage and are not authoritative records. Four built-in email/password records select distinct car-owner, mechanic, spare-parts seller, and administrator experiences. This client-side account flow is for frontend journey review, not authentication or access control. Guests can browse and add parts; checkout requires sign-in or registration and preserves the cart. Real authentication, durable marketplace records, and payment processing are outside this frontend-only project.
 
-Payment processing is not connected. Frontend order placement creates only a local order record and must not be described as a verified payment.
+FixLink is a React 19 + TypeScript/Vite application and Express API. Authentication, products, orders, service bookings, and part requests use MongoDB through the official Node driver. Account passwords are stored as salted scrypt hashes; login creates an opaque random token whose hash is stored in MongoDB and whose value is sent only in an HTTP-only `SameSite=None; Secure` cookie. Browser write requests use an origin allowlist plus a custom request-verification header. Guest cart remains local so it survives registration/login.
+
+Paystack is integrated server-side: the API initializes checkout against a server-created pending order, verifies transaction reference/status/amount/currency before marking payment paid, and accepts signed webhooks with raw-body HMAC verification and idempotent status transitions. `PAYSTACK_SECRET_KEY`, optional `PAYSTACK_WEBHOOK_SECRET`, and HTTPS `PAYSTACK_CALLBACK_URL` are server-only runtime configuration. The integration is not considered live-tested until provider credentials are configured and an end-to-end transaction succeeds.
+
+Deployment is intended to use Vercel for the Vite SPA and Render for the Express API, with MongoDB Atlas (or another MongoDB deployment) for durable storage. Vercel uses `VITE_API_BASE_URL`; Render uses exact-origin credentialed CORS and `/api/health/ready`. Cross-site cookies may be restricted by browser privacy settings; same-site custom domains or a same-origin proxy are preferable. Neither provider deployment has been performed.
+
+Some operational dashboard features—including messaging, quotations, seller review evidence, and parts of inventory/fulfillment—remain browser-local and must not be represented as durable production operations until their APIs are completed. No sample users or known shared production credentials are automatically seeded. Public registration cannot create administrators; the guarded `pnpm admin:create` command provisions an admin only when explicit environment confirmation and strong credentials are supplied.
 
 ## Design direction
+
 Three low-frequency style options considered: industrial editorial workshop (0.06); warm Nigerian market journal (0.04); racing telemetry minimalism (0.03). Chosen: **industrial editorial workshop**, while using the user-requested deep green, white, charcoal and light grey.
 
 **Design Movement:** Contemporary automotive editorial, where a trusted parts counter meets a modern industrial journal.
@@ -33,7 +39,9 @@ Three low-frequency style options considered: industrial editorial workshop (0.0
 **Signature Brand Color:** FixLink forest green `#153F35`.
 
 ## Structure and runtime
-Main public route is `/`; `/parts` is the parts catalogue; `/mechanics` is the service-provider directory; account dashboards are stateful views within the same React app. Car owners and mechanics are separate account roles: mechanics also retain the parts-shopping journey while managing offered services and incoming service requests. Frontend placeholder state is versioned in localStorage and should survive reload. Keep the route manifest in sync.
+
+Use the existing WebDev project, not a new scaffold. Main public route is `/`; `/parts` is the parts catalogue; `/mechanics` is the service-provider directory; account dashboards are stateful views within the same React app. Car owners and mechanics are separate account roles: mechanics also retain parts shopping while managing services and incoming requests. Keep the route manifest in sync. Preserve existing starter OAuth/tRPC code where used by the scaffold; the marketplace session system is separately backed by MongoDB. The frontend has a Vercel SPA rewrite in `vercel.json` and a Vite output directory of `dist/public`.
 
 ## Assets and responsive behavior
+
 Use the generated managed-storage hero and unbranded sample-part photography. Keep images under `public/` managed URLs and use cover crops only for the wide hero; product photos use contain-style framing. At narrow widths, nav condenses to a menu, filters move into a sheet, product cards remain readable, and dashboard side navigation collapses to a horizontally scrollable rail.
