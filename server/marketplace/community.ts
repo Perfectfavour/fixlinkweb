@@ -76,16 +76,51 @@ router.get("/recommendations/products", asyncRoute(async (req, res) => {
 }));
 
 router.post("/conversations", requireMarketplaceIdentity, asyncRoute(async (req, res) => {
-  const user = identity(req); const peerEmail = String(req.body?.participantEmail || "").trim().toLowerCase();
-  if (!peerEmail || peerEmail === user.email.toLowerCase()) { res.status(400).json({ error: "Choose another marketplace participant" }); return; }
-  const accounts = await mongoCollection<any>("accounts"); const peer = await accounts.findOne({ email: peerEmail, status: { $ne: "suspended" } });
-  if (!peer) { res.status(404).json({ error: "Marketplace account not found" }); return; }
-  const participantEmails = [user.email.toLowerCase(), peerEmail].sort(); const conversations = await mongoCollection<any>("conversations");
-  let conversation = await conversations.findOne({ participantEmails, contextId: String(req.body?.contextId || "") });
-  if (!conversation) { const now = new Date(); const doc = { id: `C-${id()}`, participantEmails, participants: [{ email: user.email.toLowerCase(), name: user.name }, { email: peerEmail, name: peer.name }], contextType: String(req.body?.contextType || "general").slice(0, 40), contextId: String(req.body?.contextId || "").slice(0, 120), createdAt: now, updatedAt: now }; await conversations.insertOne(doc); conversation = doc; }
+  const user = identity(req);
+  const contextType = String(req.body?.contextType || "");
+  const contextId = String(req.body?.contextId || "").trim();
+  if (!contextId || contextId.length > 200) { res.status(400).json({ error: "Choose a marketplace record to start this conversation" }); return; }
+  const accounts = await mongoCollection<any>("accounts");
+  let peer: any = null;
+  let canonicalContextId = contextId;
+  if (contextType === "product") {
+    const product = await (await mongoCollection<any>("products")).findOne({ id: contextId, status: "active" });
+    if (product && user.role !== "seller" && product.sellerEmail?.toLowerCase() !== user.email.toLowerCase()) peer = await accounts.findOne({ email: product.sellerEmail?.toLowerCase(), status: { $ne: "suspended" } });
+  } else if (contextType === "mechanic") {
+    const mechanic = await (await mongoCollection<Provider>("mechanics")).findOne({ id: contextId, status: "active" });
+    if (mechanic && user.role !== "seller" && mechanic.accountEmail.toLowerCase() !== user.email.toLowerCase()) peer = await accounts.findOne({ email: mechanic.accountEmail.toLowerCase(), status: { $ne: "suspended" } });
+  } else if (contextType === "serviceRequest" && ObjectId.isValid(contextId)) {
+    const booking = await (await mongoCollection<any>("serviceRequests")).findOne({ _id: new ObjectId(contextId) });
+    if (booking && (booking.customerEmail.toLowerCase() === user.email.toLowerCase() || booking.mechanicEmail.toLowerCase() === user.email.toLowerCase())) {
+      peer = await accounts.findOne({ email: (booking.customerEmail.toLowerCase() === user.email.toLowerCase() ? booking.mechanicEmail : booking.customerEmail).toLowerCase(), status: { $ne: "suspended" } });
+    }
+  } else if (contextType === "quote") {
+    const quote = await (await mongoCollection<any>("quotes")).findOne({ id: contextId, $or: [{ customerEmail: user.email.toLowerCase() }, { sellerEmail: user.email.toLowerCase() }] });
+    if (quote) peer = await accounts.findOne({ email: (quote.customerEmail.toLowerCase() === user.email.toLowerCase() ? quote.sellerEmail : quote.customerEmail).toLowerCase(), status: { $ne: "suspended" } });
+  } else if (contextType === "order") {
+    const order = await (await mongoCollection<any>("orders")).findOne({ reference: contextId, $or: [{ buyerId: user._id }, { "items.sellerId": user._id }] });
+    if (order) {
+      const peerEmail = order.buyerEmail.toLowerCase() === user.email.toLowerCase() ? order.items.find((x: any) => x.sellerEmail)?.sellerEmail : order.buyerEmail;
+      if (peerEmail && peerEmail.toLowerCase() !== user.email.toLowerCase()) peer = await accounts.findOne({ email: peerEmail.toLowerCase(), status: { $ne: "suspended" } });
+    }
+  } else if (contextType === "partRequest" && ObjectId.isValid(contextId)) {
+    const request = await (await mongoCollection<any>("partRequests")).findOne({ _id: new ObjectId(contextId) });
+    if (request && user.role === "seller") {
+      const priorQuote = await (await mongoCollection<any>("quotes")).findOne({ partRequestId: contextId, sellerEmail: user.email.toLowerCase() });
+      if (priorQuote) peer = await accounts.findOne({ email: request.customerEmail.toLowerCase(), status: { $ne: "suspended" } });
+    }
+  } else { res.status(400).json({ error: "Conversation context is not supported" }); return; }
+  if (!peer) { res.status(404).json({ error: "No authorized marketplace participant is available for this record" }); return; }
+  const peerEmail = String(peer.email).toLowerCase();
+  const participantEmails = [user.email.toLowerCase(), peerEmail].sort();
+  const conversations = await mongoCollection<any>("conversations");
+  let conversation = await conversations.findOne({ participantEmails, contextType, contextId: canonicalContextId });
+  if (!conversation) {
+    const now = new Date(); const doc = { id: `C-${id()}`, participantEmails, participants: [{ email: user.email.toLowerCase(), name: user.name }, { email: peerEmail, name: peer.name }], contextType, contextId: canonicalContextId, createdAt: now, updatedAt: now };
+    await conversations.insertOne(doc); conversation = doc;
+  }
   res.status(201).json({ conversation });
 }));
-
 router.get("/conversations", requireMarketplaceIdentity, asyncRoute(async (req, res) => {
   const user = identity(req); const conversations = await mongoCollection<any>("conversations");
   const rows = await conversations.find({ participantEmails: user.email.toLowerCase() }).sort({ updatedAt: -1 }).limit(100).toArray(); res.json({ conversations: rows });
