@@ -37,6 +37,54 @@ body { font-size: 16px; line-height: 1.5; }
   .orders-table-row > * { min-width: 0; overflow-wrap: anywhere; }
 }
 
+/* Keep the desktop hero two-column while letting the mobile DOM order place the image between tags and service discovery. */
+@media (min-width: 781px) {
+  .hero-grid {
+    grid-template-rows: auto auto;
+    row-gap: 0;
+  }
+
+  .hero-copy {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .hero-visual {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .hero-support {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: start;
+    padding: 18px 0 0 8px;
+  }
+
+  .hero-support .hero-mechanics-link {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 780px) {
+  .hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+
+  .hero-copy,
+  .hero-visual,
+  .hero-support {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .hero-support {
+    padding-left: 0;
+  }
+}
+
 .conversation-context-hint{margin:8px 12px;padding:8px 10px;border-radius:6px;background:#f1f5ef;color:#526158;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
 .conversation-list{min-width:0;overflow:auto}
 @media(max-width:760px){.messages-panel{grid-template-columns:minmax(112px,36%) minmax(0,1fr)}.conversation-context-hint{margin:7px;padding:7px;font-size:11px}}
