@@ -8,8 +8,10 @@ FixLink AutoTech is an Abuja-focused parts-and-services marketplace for car owne
 
 1. Install dependencies: `pnpm install`.
 2. Set a **development-only** `MONGODB_URI` in a local, untracked `.env` file. In development, the app defaults to the isolated `fixlink_development` database unless `MONGODB_DATABASE` is explicitly set.
-3. Seed synthetic development marketplace records with `pnpm db:seed:dev`; this command refuses non-development environments and only writes to a database name containing `dev`/`development`. It creates `@fixlink.test` peer accounts with random inaccessible password hashes—not login credentials. Set Paystack test credentials before testing checkout. Never commit `.env` files.
+3. Seed synthetic development marketplace records with `pnpm db:seed:dev`; this command refuses non-development environments and only writes to a database name containing `dev`/`development`. It creates `@fixlink.test` accounts with random inaccessible password hashes—not login credentials—plus products, mechanics, and clearly marked synthetic review fixtures with matching aggregate ratings. Set Paystack test credentials before testing checkout. Never commit `.env` files.
 4. Start with `pnpm dev` (default port 3000). Run `pnpm check`, `pnpm test`, and `pnpm build` for validation.
+
+Do not point `pnpm db:seed:dev` at the public Render production database. The seeded listings and mechanics are fixtures, and the published review fixtures are explicitly synthetic; inserting them in production would present fabricated customer feedback as real. For safe remote testing, use a separate staging Render service and isolated development/staging MongoDB database with credentials scoped to that database. A Render Shell/ephemeral shell or one-off command should run only against that staging connection; the seeder's environment and database-name checks are intentional safeguards. Production should be populated with approved inventory and authentic, transaction-eligible reviews.
 
 To create an administrator, run `pnpm admin:create` with `FIXLINK_ALLOW_ADMIN_BOOTSTRAP=true`, `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` set through a secure environment. The password must be at least 10 characters. The utility refuses to overwrite an existing account and never prints the password.
 
