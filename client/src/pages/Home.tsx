@@ -145,7 +145,7 @@ export default function Home() {
   const [showAuth, setShowAuth] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [registerPersona, setRegisterPersona] = useState("Car owner");
-  const [authTarget, setAuthTarget] = useState<"account" | "checkout" | "service">("account");
+  const [authTarget, setAuthTarget] = useState<"account" | "checkout" | "service" | "messages">("account");
   const [selectedMechanic, setSelectedMechanic] = useState<MechanicProvider | null>(null);
   const [showServiceForm, setShowServiceForm] = useState(false);
   const [serviceRequests, setServiceRequests] = useState<ServiceRequest[]>([]);
@@ -242,13 +242,13 @@ export default function Home() {
     return () => { live = false; };
   }, [activeAccount]);
   const updateDemo = (updater: (state: DemoState) => DemoState) => setDemo((current) => updater(current));
-  const openAuth = (target: "account" | "checkout" | "service" = "account") => { setAuthMode("login"); setAuthTarget(target); setShowAuth(true); };
+  const openAuth = (target: "account" | "checkout" | "service" | "messages" = "account") => { setAuthMode("login"); setAuthTarget(target); setShowAuth(true); };
   const path = location.split("?")[0];
   const signedIn = Boolean(activeAccount);
   const isDashboard = ["/dashboard", "/seller", "/admin", "/requests", "/messages"].includes(path);
   const isCatalog = path === "/parts";
   const isMechanics = path === "/mechanics";
-  useEffect(() => { if (isDashboard && !authLoading && !signedIn) openAuth("account"); }, [isDashboard, signedIn, authLoading]);
+  useEffect(() => { if (isDashboard && !authLoading && !signedIn) openAuth(path === "/messages" ? "messages" : "account"); }, [isDashboard, signedIn, authLoading]);
   const cartItems = Object.entries(demo.cart).map(([id, quantity]) => ({ product: demo.products.find((p) => p.id === id), quantity })).filter((item): item is { product: Product; quantity: number } => Boolean(item.product));
   const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = cartItems.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
@@ -298,8 +298,8 @@ export default function Home() {
       const result = await marketplaceApi.post<{ account: { _id: string; name: string; email: string; role: Role }; requiresReview?: boolean }>(`/api/marketplace/auth/${registering ? "register" : "login"}`, registering ? { name: String(data.get("name") || "").trim(), email, password, role: accountType, ...(accountType === "seller" ? { businessName: String(data.get("businessName") || "").trim(), registrationNumber: String(data.get("registrationNumber") || "").trim(), evidence: await sellerEvidence(data) } : {}) } : { email, password });
       if (result.requiresReview) { setShowAuth(false); toast.success("Application submitted", { description: "Your seller account is awaiting review." }); return; }
       const account: LocalAccount = { id: result.account._id, name: result.account.name, email: result.account.email, role: result.account.role, persona: personaForRole(result.account.role) };
-      setActiveAccount(account); setRole(account.role); setActiveTab("Overview"); setShowAuth(false);
-      if (authTarget === "checkout") { setLocation("/cart"); setShowCheckout(true); } else if (authTarget === "service") { setLocation("/mechanics"); setShowServiceForm(true); } else { setLocation("/dashboard"); }
+      setActiveAccount(account); setRole(account.role); setActiveTab(authTarget === "messages" ? "Messages" : "Overview"); setShowAuth(false); window.dispatchEvent(new Event("fixlink-authenticated"));
+      if (authTarget === "checkout") { setLocation("/cart"); setShowCheckout(true); } else if (authTarget === "service") { setLocation("/mechanics"); setShowServiceForm(true); } else if (authTarget === "messages") { setActiveTab("Messages"); } else { setLocation("/dashboard"); }
       toast.success(registering ? "Account created" : `Welcome back, ${account.name}`);
     } catch (error) { toast.error(error instanceof Error ? error.message : "Could not sign in. Please try again."); }
   };
@@ -709,9 +709,24 @@ function MessagesPanel({ demo: _demo, onMessages: _onMessages, updateDemo: _upda
   useEffect(() => { if (!selected) { setMessages([]); return; } let live = true; setLoading(true); marketplaceApi.get<{ messages: ServerMessage[] }>(`/api/marketplace/conversations/${encodeURIComponent(selected)}/messages`).then(({ messages: rows }) => { if (live) setMessages(rows || []); }).catch((e) => { if (live) setError(e instanceof Error ? e.message : "Messages could not be loaded."); }).finally(() => { if (live) setLoading(false); }); return () => { live = false; }; }, [selected]);
   const active = conversations.find((item) => item.id === selected); const peer = active?.participants.find((p) => p.email.toLowerCase() !== myEmail); const peerName = peer?.name || peer?.email || "Conversation";
   const startFromContext = async (contextType: string, contextId: string) => { try { const { conversation } = await marketplaceApi.post<{ conversation: Conversation }>("/api/marketplace/conversations", { contextType, contextId }); await loadConversations(); setSelected(conversation.id); } catch (e) { toast.error(e instanceof Error ? e.message : "Conversation could not be started."); } };
-  useEffect(() => { const params = new URLSearchParams(window.location.search); const type = params.get("contextType"); const id = params.get("contextId"); if (type && id) { void startFromContext(type, id); window.history.replaceState({}, "", window.location.pathname); } }, []);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search); const type = params.get("contextType"); const id = params.get("contextId");
+    if (!type || !id) return;
+    let started = false;
+    const startWhenAuthenticated = () => {
+      if (started) return;
+      void marketplaceApi.get<{account:{email:string}|null}>("/api/marketplace/auth/me").then(({account}) => {
+        if (!account || started) return;
+        started = true; setMyEmail(account.email.toLowerCase()); void startFromContext(type, id);
+        window.history.replaceState({}, "", window.location.pathname);
+      }).catch(() => undefined);
+    };
+    window.addEventListener("fixlink-authenticated", startWhenAuthenticated);
+    startWhenAuthenticated();
+    return () => window.removeEventListener("fixlink-authenticated", startWhenAuthenticated);
+  }, []);
   const send = async (event: React.FormEvent) => { event.preventDefault(); const body = draft.trim(); if (!body || !selected || sending) return; setSending(true); try { const { message } = await marketplaceApi.post<{ message: ServerMessage }>(`/api/marketplace/conversations/${encodeURIComponent(selected)}/messages`, { body }); setMessages((rows) => [...rows, message]); setDraft(""); } catch (e) { toast.error(e instanceof Error ? e.message : "Message could not be sent."); } finally { setSending(false); } };
-  return <div className="messages-panel"><aside className="conversation-list"><div className="conversation-heading"><div><h2>Conversations</h2><p>{conversations.length} conversations</p></div><span className="conversation-context-hint">Start a chat from a part listing, booking, quote or order.</span></div>{conversations.map((item) => { const p = item.participants.find((v) => v.email.toLowerCase() !== myEmail); const name = p?.name || p?.email || "Participant"; return <button className={selected === item.id ? "conversation-item conversation-active" : "conversation-item"} key={item.id} onClick={() => setSelected(item.id)}><span className="conversation-avatar">{name.slice(0, 2).toUpperCase()}</span><span><strong>{name}</strong><small>{item.lastMessage || "Start a conversation"}</small></span></button>; })}{!loading && !conversations.length && <p>No conversations yet. Open a marketplace record and choose its contact action to start one.</p>}</aside><section className="chat-pane"><div className="chat-header"><span className="conversation-avatar">{peerName.slice(0, 2).toUpperCase()}</span><div><strong>{peerName}</strong><small>FixLink marketplace participant</small></div></div><div className="chat-messages" aria-live="polite">{loading ? <p role="status">Loading conversation…</p> : error ? <p role="alert">{error}</p> : messages.length ? messages.map((message) => { const mine = message.senderEmail?.toLowerCase() === myEmail; return <div className={`chat-message ${mine ? "chat-mine" : ""}`} key={message.id}><p>{message.body}</p><small>{mine ? "You" : message.senderName} · {new Date(message.createdAt).toLocaleString()}</small></div>; }) : <div className="chat-empty"><MessageCircle size={23} /><strong>Start a conversation</strong><span>Messages are saved to your FixLink account.</span></div>}</div><form className="chat-composer" onSubmit={send}><input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Write a message…" disabled={!selected || sending} /><button className="btn btn-primary" type="submit" aria-label="Send message" disabled={!selected || sending || !draft.trim()}><Send size={16} /></button></form></section></div>;
+  return <div className="messages-panel"><aside className="conversation-list"><div className="conversation-heading"><div><h2>Conversations</h2><p>{conversations.length} conversations</p></div></div><p className="conversation-context-hint">Start a chat from a part listing, booking, quote or order.</p>{conversations.map((item) => { const p = item.participants.find((v) => v.email.toLowerCase() !== myEmail); const name = p?.name || p?.email || "Participant"; return <button className={selected === item.id ? "conversation-item conversation-active" : "conversation-item"} key={item.id} onClick={() => setSelected(item.id)}><span className="conversation-avatar">{name.slice(0, 2).toUpperCase()}</span><span><strong>{name}</strong><small>{item.lastMessage || "Start a conversation"}</small></span></button>; })}{!loading && !conversations.length && <p>No conversations yet. Open a marketplace record and choose its contact action to start one.</p>}</aside><section className="chat-pane"><div className="chat-header"><span className="conversation-avatar">{peerName.slice(0, 2).toUpperCase()}</span><div><strong>{peerName}</strong><small>FixLink marketplace participant</small></div></div><div className="chat-messages" aria-live="polite">{loading ? <p role="status">Loading conversation…</p> : error ? <p role="alert">{error}</p> : messages.length ? messages.map((message) => { const mine = message.senderEmail?.toLowerCase() === myEmail; return <div className={`chat-message ${mine ? "chat-mine" : ""}`} key={message.id}><p>{message.body}</p><small>{mine ? "You" : message.senderName} · {new Date(message.createdAt).toLocaleString()}</small></div>; }) : <div className="chat-empty"><MessageCircle size={23} /><strong>Start a conversation</strong><span>Messages are saved to your FixLink account.</span></div>}</div><form className="chat-composer" onSubmit={send}><input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Write a message…" disabled={!selected || sending} /><button className="btn btn-primary" type="submit" aria-label="Send message" disabled={!selected || sending || !draft.trim()}><Send size={16} /></button></form></section></div>;
 }
 
 

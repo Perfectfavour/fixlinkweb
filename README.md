@@ -2,7 +2,7 @@
 
 FixLink AutoTech is an Abuja-focused parts-and-services marketplace for car owners, mechanics, spare-parts sellers, and administrators. The React/Vite client uses the Express API for account sessions, parts and mechanic listings, orders, service bookings, part requests, quotations, conversations/messages, reviews, recommendations, and Paystack checkout.
 
-**Live deployments:** [Full-stack app on Render](https://fixlinkweb.onrender.com/) (frontend and API). [Vercel](https://fixlinkweb.vercel.app/) hosts the frontend only.
+**Live site:** [FixLink on Vercel](https://fixlinkweb.vercel.app/). The Express API and MongoDB-backed services run on [Render](https://fixlinkweb.onrender.com/). The Paystack callback returns to the Vercel cart route.
 
 ## Local development
 
@@ -17,7 +17,7 @@ To create an administrator, run `pnpm admin:create` with `FIXLINK_ALLOW_ADMIN_BO
 
 ## Marketplace API
 
-- Authentication: `POST /api/marketplace/auth/register`, `POST /login`, `GET /me`, and `POST /logout`. Passwords use salted scrypt hashes; opaque session tokens are stored as hashes in MongoDB and issued only in an HTTP-only cookie. Seller registrations are pending review; public registration cannot create administrators.
+- Authentication: `POST /api/marketplace/auth/register`, `POST /login`, `GET /me`, and `POST /logout`. Passwords use salted scrypt hashes; opaque session tokens are stored as hashes in MongoDB and issued only in an HTTP-only cookie. FixLink marketplace sign-in is MongoDB-backed email/password; the unused Manus OAuth callback and client-login scaffold have been removed. Seller registrations are pending review; public registration cannot create administrators.
 - Catalog/orders/bookings/part requests: `/api/marketplace`; seller inventory uses `/products/mine` and `/products/:id`. Reads of public listings are cacheable briefly; private reads and writes require an authenticated session and role checks.
 - Mechanics/services: `GET /mechanics`, `POST /service-listings`, `GET /service-listings/mine` (mechanic; admin may query `?id=<listingId>`), and owner-scoped `PATCH /service-listings/:id`; booking records use `/bookings`. Profile PATCH accepts optional `name`, `business`, `location`, `yearsExperience` (integer 0–60), `categories`/`specialties` (string arrays, max 30), `services` (1–30 `{name,category,fromPrice,duration}`), `availability` (`Taking bookings`, `Available this week`, `Unavailable`), and `status` (`active`/`archived`; admins may also set `pending`).
 - Recommendations: `GET /recommendations/mechanics?categories=...` and `GET /recommendations/products?category=...&vehicle=...`, matched from active MongoDB listings.
@@ -55,10 +55,10 @@ Import the repository into Vercel, select Vite, set the build command to `pnpm b
 
 Create a Node web service from this repository with build command `pnpm install --frozen-lockfile && pnpm build` and start command `pnpm start`. Add MongoDB and Paystack secrets in Render's environment settings, set `CORS_ORIGIN` to the deployed Vercel origin and `PAYSTACK_CALLBACK_URL` to the frontend callback route, and use `/api/health/ready` as the health check. Configure Paystack to call `https://your-api.onrender.com/api/marketplace/payments/webhook`.
 
-No Vercel or Render deployment has been performed. A live Paystack transaction has not been tested; payment operation requires the provider secrets and callback/webhook configuration above.
+The production frontend is served by Vercel and the backend readiness endpoint is `https://fixlinkweb.onrender.com/api/health/ready`. The configured Paystack callback returns to the Vercel cart route. Confirm provider-side payment state and secrets in their respective dashboards; never expose Paystack secrets in the frontend.
 
 ## Current limits
 
 Guest cart state intentionally remains browser-local. Seller applications accept up to 10 evidence documents as HTTPS links or validated PDF/JPEG/PNG/WebP data URLs; up to 1 MiB decoded per uploaded file. Part requests accept one JPEG/PNG/WebP `referenceImageDataUrl` up to 1 MiB. Binary data is base64-stored in MongoDB documents (increases database/backups and request payload size); this is not object storage. Protected evidence and part-request image access is not public catalog data. Seller applications, account profile fields (name, phone, location), commission settings, per-item fulfillment, settlement accounting, saved parts, notification read state, reports, dashboard metrics, and order-eligible product reviews are connected to MongoDB APIs. Messaging, service bookings, quotes, reviews, recommendations, listings, inventory, and part requests also use the server APIs.
 
-Gateway fees, payout execution, and transfer of funds are not implemented; settlement records are accounting-only. Order line statuses and commission percentage snapshots are available for newly created orders; legacy orders lacking item identifiers or commission snapshots use compatibility fallbacks. The guest cart intentionally remains browser-local. No production deployment, Render environment change, or live Paystack charge has been performed.
+Gateway fees, payout execution, and transfer of funds are not implemented; settlement records are accounting-only. Order line statuses and commission percentage snapshots are available for newly created orders; legacy orders lacking item identifiers or commission snapshots use compatibility fallbacks. The guest cart intentionally remains browser-local. The live deployment status is documented above; this repository does not perform production charges or payouts.

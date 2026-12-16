@@ -432,44 +432,6 @@ describe("server-owned team role", () => {
     expect(mocks.records.size).toBe(0);
   });
 
-  it("OAuth login persists its role and seeds freshness only after success", async () => {
-    const { registerOAuthRoutes } = await import("./_core/oauth");
-    let callback!: (req: any, res: any) => Promise<void>;
-    registerOAuthRoutes({ get: (_: string, handler: typeof callback) => { callback = handler; } } as never);
-    const state = Buffer.from(JSON.stringify({ redirectUri: "https://site.example/api/oauth/callback", nonce: "nonce-test" })).toString("base64");
-    const req = { query: { code: "code-test", state }, headers: { cookie: "" } };
-    const res: any = { clearCookie: vi.fn(), cookie: vi.fn(), redirect: vi.fn(), status: vi.fn(() => res), json: vi.fn() };
-    const { OAUTH_STATE_COOKIE } = await import("../shared/const");
-    req.headers.cookie = `${OAUTH_STATE_COOKIE}=nonce-test`;
-    mocks.post.mockResolvedValueOnce({ data: { accessToken: "access-token-test" } }).mockResolvedValueOnce({ data: info("owner") });
-    await callback(req, res);
-    expect(res.redirect).toHaveBeenCalledWith(302, "/");
-    expect(res.cookie).toHaveBeenCalledWith("webdev_app_session", expect.any(String), expect.objectContaining({ httpOnly: true }));
-    expect(mocks.records.get("team-user").teamRole).toBe("owner");
-    expect((await sdk.authenticateRequest(await request())).teamRole).toBe("owner");
-    expect(mocks.post).toHaveBeenCalledTimes(2);
-    vi.advanceTimersByTime(TTL);
-    mocks.post.mockResolvedValue({ data: info("member") });
-    expect((await sdk.authenticateRequest(await request())).teamRole).toBe("member");
-    expect(mocks.post).toHaveBeenCalledTimes(3);
-  });
-
-  it("OAuth failure logs a whitelisted diagnostic code without issuing a session or leaking Axios tokens", async () => {
-    const { registerOAuthRoutes } = await import("./_core/oauth");
-    const { OAUTH_STATE_COOKIE } = await import("../shared/const");
-    let callback!: (req: any, res: any) => Promise<void>;
-    registerOAuthRoutes({ get: (_: string, handler: typeof callback) => { callback = handler; } } as never);
-    const state = Buffer.from(JSON.stringify({ redirectUri: "https://site.example/api/oauth/callback", nonce: "nonce-test" })).toString("base64");
-    const res: any = { clearCookie: vi.fn(), cookie: vi.fn(), redirect: vi.fn(), status: vi.fn(() => res), json: vi.fn() };
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.post.mockRejectedValueOnce({ response: { status: 400 }, message: "secret-token", config: { data: "secret-token" } });
-    await callback({ query: { code: "code-test", state }, headers: { cookie: `${OAUTH_STATE_COOKIE}=nonce-test` } }, res);
-    expect(res.status).toHaveBeenCalledWith(500);
-    expect(res.cookie).not.toHaveBeenCalled();
-    expect(JSON.stringify(log.mock.calls)).toContain("HTTP_400");
-    expect(JSON.stringify(log.mock.calls)).not.toContain("secret-token");
-  });
-
   it("a later OAuth login cannot be overwritten by an older refresh", async () => {
     await sdk.syncOAuthUser(info("admin"));
     vi.advanceTimersByTime(TTL);
