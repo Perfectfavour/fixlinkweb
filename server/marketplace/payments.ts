@@ -23,6 +23,13 @@ type InitializeResult = { authorization_url: string; access_code: string; refere
 type VerifyResult = { status: string; reference: string; amount: number; currency: string; metadata?: unknown };
 type RequestWithRawBody = Request & { rawBody?: Buffer };
 
+export function isVerifiedPaystackPayment(data: VerifyResult, reference: string, totalNaira: number): boolean {
+  return data.status === "success"
+    && data.reference === reference
+    && data.amount === Math.round(totalNaira * 100)
+    && data.currency === "NGN";
+}
+
 const asyncRoute = (work: (req: Request, res: Response) => Promise<void>) =>
   (req: Request, res: Response, next: NextFunction) => { void work(req, res).catch(next); };
 const API_URL = "https://api.paystack.co";
@@ -154,10 +161,7 @@ router.get("/verify/:reference", requireMarketplaceIdentity, requireMarketplaceR
     return;
   }
   const data = await paystackRequest<VerifyResult>(`/transaction/verify/${encodeURIComponent(reference)}`, { method: "GET" });
-  const valid = data.status === "success"
-    && data.reference === reference
-    && data.amount === Math.round(order.totalNaira * 100)
-    && data.currency === "NGN";
+  const valid = isVerifiedPaystackPayment(data, reference, order.totalNaira);
   if (!valid) {
     res.status(409).json({ paid: false, status: data.status });
     return;

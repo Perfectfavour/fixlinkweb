@@ -13,6 +13,12 @@ const identity = (req: Request) => req.marketplaceIdentity as Identity;
 const id = () => randomUUID().replaceAll("-", "").slice(0, 20).toUpperCase();
 const ownEmail = (email: string) => email.toLowerCase();
 
+export async function resolveProductConversationPeer(user: Pick<Identity, "role" | "email">, contextId: string) {
+  const product = await (await mongoCollection<any>("products")).findOne({ id: contextId, status: "active" });
+  if (!product || user.role === "seller" || product.sellerEmail?.toLowerCase() === user.email.toLowerCase()) return null;
+  return (await mongoCollection<any>("accounts")).findOne({ email: product.sellerEmail?.toLowerCase(), status: { $ne: "suspended" } });
+}
+
 router.get("/mechanics", asyncRoute(async (_req, res) => {
   const rows = await (await mongoCollection<Provider>("mechanics")).find({ status: "active", availability: { $ne: "Unavailable" } }).sort({ rating: -1, reviewCount: -1 }).limit(200).toArray();
   res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
@@ -84,8 +90,7 @@ router.post("/conversations", requireMarketplaceIdentity, asyncRoute(async (req,
   let peer: any = null;
   let canonicalContextId = contextId;
   if (contextType === "product") {
-    const product = await (await mongoCollection<any>("products")).findOne({ id: contextId, status: "active" });
-    if (product && user.role !== "seller" && product.sellerEmail?.toLowerCase() !== user.email.toLowerCase()) peer = await accounts.findOne({ email: product.sellerEmail?.toLowerCase(), status: { $ne: "suspended" } });
+    peer = await resolveProductConversationPeer(user, contextId);
   } else if (contextType === "mechanic") {
     const mechanic = await (await mongoCollection<Provider>("mechanics")).findOne({ id: contextId, status: "active" });
     if (mechanic && user.role !== "seller" && mechanic.accountEmail.toLowerCase() !== user.email.toLowerCase()) peer = await accounts.findOne({ email: mechanic.accountEmail.toLowerCase(), status: { $ne: "suspended" } });

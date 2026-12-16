@@ -185,6 +185,18 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("/node_modules/")) return;
+          if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react-vendor";
+          if (/\/node_modules\/(lucide-react)\//.test(id)) return "icons-vendor";
+          if (/\/node_modules\/(@radix-ui|radix-ui)\//.test(id)) return "primitives-vendor";
+          if (/\/node_modules\/(@tanstack|@trpc|superjson)\//.test(id)) return "data-vendor";
+          return "vendor";
+        },
+      },
+    },
   },
   server: {
     host: true,
