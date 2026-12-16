@@ -19,7 +19,7 @@ FixLink AutoTech is an Abuja-focused parts-and-services marketplace. Car owners 
 - Car owners can request hard-to-find parts; sellers can submit quotations; buyers can review quotations and message sellers.
 - Checkout supports pickup or seller delivery selection, creates a server-side pending order, redirects to Paystack, and marks the order paid only after backend verification of status, reference, NGN currency, and exact amount or a valid webhook. Payment availability depends on securely configured provider credentials and callback/webhook URLs.
 - Seller onboarding, listing/inventory controls, and fulfilment statuses; admin review and moderation surfaces.
-- Responsive navigation, profiles, notifications, and complete empty, success, and error states.
+- Responsive navigation, profiles, notifications, and complete empty, success, and error states. On phone-width screens, product-card lists use one column; interface text remains comfortably readable (14px body where practical, 13px minimum for supporting text, with display headings retaining their hierarchy).
 
 ## Product and transaction safeguards
 - Display money in NGN. Keep order totals, fees, seller payout, refunds, and cancellations distinct when those flows are added.
