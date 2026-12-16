@@ -115,24 +115,3 @@ body { font-size: 16px; line-height: 1.5; }
   .request-copy > span, .request-copy > small { font-size: 11px; }
   .admin-app-info > span, .admin-app-info > small { font-size: 11px; }
 }
-
-/* Mobile readability baseline: preserve display-heading scale, prevent tiny interface text. */
-@media (max-width: 600px) {
-  .site-shell *:not(h1):not(h2):not(h3):not(h4):not(h5):not(h6):not(h1 *):not(h2 *):not(h3 *):not(h4 *):not(h5 *):not(h6 *):not(svg):not(svg *) {
-    font-size: max(13px, 1em) !important;
-  }
-
-  /* Product cards get the full phone width so fitment, seller, and price details can breathe. */
-  .products-grid,
-  .catalog-results .products-grid {
-    grid-template-columns: minmax(0, 1fr) !important;
-    gap: 14px;
-  }
-
-  .product-card { width: 100%; }
-  .product-photo { height: clamp(170px, 52vw, 220px); }
-  .product-info { padding: 14px; }
-  .product-name { min-height: 0; line-height: 1.4; }
-  .product-fit, .product-seller { white-space: normal; overflow-wrap: anywhere; }
-  .product-card-bottom { margin-top: 12px; }
-}
