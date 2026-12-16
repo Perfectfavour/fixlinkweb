@@ -2,7 +2,7 @@
 
 FixLink AutoTech is an Abuja-focused parts-and-services marketplace for car owners, mechanics, spare-parts sellers, and administrators. The React/Vite client uses the Express API for account sessions, parts and mechanic listings, orders, service bookings, part requests, quotations, conversations/messages, reviews, recommendations, and Paystack checkout.
 
-**Live deployments:** [Full-stack app on Render](https://fixlinkweb.onrender.com/) (frontend and API) · [Vercel site](https://fixlinkweb.vercel.app/).
+**Live deployments:** [Full-stack app on Render](https://fixlinkweb.onrender.com/) (frontend and API). [Vercel](https://fixlinkweb.vercel.app/) hosts the frontend only.
 
 ## Local development
 
