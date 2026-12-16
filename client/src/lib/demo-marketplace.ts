@@ -62,6 +62,7 @@ export type Order = {
   buyerEmail?: string;
   productIds?: string[];
   reference?: string;
+  paymentReference?: string;
   items?: Array<{itemId:string;productId:string;name:string;quantity:number;unitPrice:number;status:string;grossNaira?:number;commissionNaira?:number;sellerNetNaira?:number}>;
 };
 

@@ -175,3 +175,16 @@
     }
   }
 }
+/* WCAG-informed readable defaults: WCAG does not mandate a universal font size. */
+@layer base {
+  html { font-size: 100%; }
+  body { font-size: 1rem; line-height: 1.5; }
+  :where(p, label, input, select, textarea, button, small, li) { line-height: 1.5; }
+  :where(input, select, textarea, button) { font: inherit; }
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible { outline: 3px solid #176b57; outline-offset: 3px; }
+  img, video, canvas { max-width: 100%; }
+}
+@media (max-width: 640px) {
+  .orders-table-row { min-width: 0; flex-wrap: wrap; gap: .75rem; }
+  .orders-table-row > * { min-width: 0; overflow-wrap: anywhere; }
+}
