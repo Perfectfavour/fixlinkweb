@@ -442,13 +442,15 @@ export default function Home() {
                 <p>Skip the market run. Search genuine parts from trusted Abuja sellers and get back to the work that matters.</p>
                 <form className="hero-search" onSubmit={(e) => { e.preventDefault(); submitSearch(); }}><Search size={19} /><input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Part name, part number or vehicle" aria-label="Search automotive parts" /><button type="submit">Find parts <ArrowRight size={16} /></button></form>
                 <div className="hero-search-hint"><span>Popular:</span>{["Toyota brake pads", "Corolla alternator", "Air filter"].map((term) => <button key={term} onClick={() => { setSearchInput(term); submitSearch(term); }}>{term}</button>)}</div>
-                <button className="hero-mechanics-link" onClick={() => setLocation("/mechanics")}><Wrench size={16} /> Need a repair too? Find an Abuja mechanic <ArrowRight size={15} /></button>
-                <div className="hero-trust"><div className="avatar-stack"><span>GA</span><span>WU</span><span>UT</span><span>+</span></div><div><strong>Local sellers, real options</strong><small>Parts you can find around Abuja</small></div></div>
               </div>
               <div className="hero-visual"><img src={HERO_IMAGE} alt="Automotive spare parts arranged in a tidy Abuja workshop" /><div className="hero-image-shade" />
                 <div className="hero-photo-caption"><span className="caption-dot" /><span>PARTS THAT KEEP YOU MOVING</span></div>
                 <div className="hero-floating-card"><span className="floating-icon"><ShieldCheck size={20} /></span><div><strong>Abuja-local sellers</strong><small>Shop with more confidence</small></div><ChevronRight size={17} /></div>
                 <div className="hero-photo-number">01 <span>/</span> ABUJA</div>
+              </div>
+              <div className="hero-support">
+                <button className="hero-mechanics-link" onClick={() => setLocation("/mechanics")}><Wrench size={16} /> Need a repair too? Find an Abuja mechanic <ArrowRight size={15} /></button>
+                <div className="hero-trust"><div className="avatar-stack"><span>GA</span><span>WU</span><span>UT</span><span>+</span></div><div><strong>Local sellers, real options</strong><small>Parts you can find around Abuja</small></div></div>
               </div>
             </div></section>
             <div className="trust-strip"><div className="container trust-strip-inner"><span><ShieldCheck size={16} /> Seller review process</span><i /><span><MapPin size={16} /> Abuja-first listings</span><i /><span><MessageCircle size={16} /> Talk directly to sellers</span><i /><span><LockKeyhole size={16} /> Secure checkout</span></div></div>

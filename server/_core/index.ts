@@ -9,7 +9,7 @@ import { marketplaceCommunityRouter } from "../marketplace/community";
 import { marketplaceAdminRouter } from "../marketplace/admin";
 import { getMongoDatabase } from "../marketplace/mongo";
 import { serveStatic, setupVite } from "./vite";
-import { configuredCorsOrigins, isCorsOriginAllowed } from "./corsPolicy";
+import { configuredCorsOrigins, isCorsOriginAllowed, sameOriginFromProxy } from "./corsPolicy";
 
 async function startServer() {
   const app = express();
@@ -18,7 +18,7 @@ async function startServer() {
   const allowedOrigins = configuredCorsOrigins(process.env.CORS_ORIGIN);
   app.use((req, res, next) => {
     const origin = req.get("Origin");
-    const sameOrigin = `${req.protocol}://${req.get("host")}`;
+    const sameOrigin = sameOriginFromProxy(req.protocol, req.get("host"), req.get("x-forwarded-host"));
     const allowed = isCorsOriginAllowed(origin || undefined, allowedOrigins, sameOrigin);
     if (origin && !allowed) { res.status(403).json({ error: "Origin is not allowed" }); return; }
     if (origin && allowed) {
